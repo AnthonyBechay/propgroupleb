@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@propgroup/db';
 import { authenticateToken, requireAdmin, logAdminAction, optionalAuthenticateToken, isStaff } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
-import { shouldCountView } from '../utils/view-counting.js';
+import { shouldCountView, countBuildingView } from '../utils/view-counting.js';
 import { logger } from '../utils/logger.js';
 import { sendSuccess, sendCreated, sendPaginated, sendNotFound, sendError } from '../utils/response.js';
 import { parsePagination, buildPaginationResponse } from '../utils/pagination.js';
@@ -268,7 +268,11 @@ router.get(
       prisma.building.findMany({
         where,
         include: BUILDING_LIST_INCLUDE,
-        orderBy: { createdAt: 'desc' },
+        // The storefronts (Georgia reads this list) show last modified first,
+        // then newest. Any edit to the property, a unit or a listing bumps
+        // updatedAt (middleware/touch-listings.ts); a view does not. The back
+        // office keeps newest-created first.
+        orderBy: isStaff(req) ? { createdAt: 'desc' } : [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         skip,
         take: limit,
       }),
@@ -299,10 +303,7 @@ router.get(
 
     if (shouldCountView(req)) {
 
-      prisma.building
-      .update({ where: { id: building.id }, data: { views: { increment: 1 } } })
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .catch((err: any) => logger.error('Failed to increment building views', err));
+      countBuildingView(building.id);
 
     }
 
@@ -328,10 +329,7 @@ router.get(
 
     if (shouldCountView(req)) {
 
-      prisma.building
-      .update({ where: { id: req.params.id }, data: { views: { increment: 1 } } })
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .catch((err: any) => logger.error('Failed to increment building views', err));
+      countBuildingView(req.params.id);
 
     }
 

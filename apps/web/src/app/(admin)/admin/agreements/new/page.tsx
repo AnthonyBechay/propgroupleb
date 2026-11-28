@@ -11,6 +11,7 @@ import { adminGet, API_URL } from '@/lib/api/use-admin-data'
 import { LoadState } from '@/components/admin/ui/LoadState'
 import { SignaturePad, type SignaturePadHandle } from '@/components/admin/SignaturePad'
 import { AgreementShareButtons } from '@/components/admin/AgreementShareButtons'
+import { AgreementTerms } from '@/components/admin/AgreementTerms'
 import { AgreementLetterhead } from '@/components/admin/AgreementLetterhead'
 import { countryFlag } from '@/lib/market'
 import { cn } from '@/lib/utils'
@@ -279,20 +280,30 @@ function NewAgreement() {
   // ── Client reads and signs ────────────────────────────────────────────────
   if (step === 'sign' && terms) {
     return (
-      <div className="mx-auto max-w-2xl pb-16 pt-2 sm:pt-6">
+      <div className="mx-auto max-w-4xl pb-16 pt-2 sm:pt-6">
         <button type="button" onClick={() => setStep('details')} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-slate-500 hover:text-slate-800">
           <ArrowLeft className="h-4 w-4" /> Back to details (agent)
         </button>
 
         <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8">
           <AgreementLetterhead logoUrl={terms.branding?.logoUrl} office={terms.branding?.office} />
-          <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">Property viewing agreement</p>
-          <h1 className="mt-2 text-2xl font-semibold text-slate-900 sm:text-3xl">{clientName}</h1>
-          <p className="mt-2 text-base text-slate-600">
-            Please read before the viewing. In short: you deal with the owner only through PropGroup, and if you buy,
-            PropGroup&apos;s fee is <strong className="text-slate-900">{terms.feeLabel}</strong>
-            {terms.fee.type === 'PERCENT' ? ' of the purchase price' : ''}.
+          <p className="flex flex-wrap justify-between gap-2 text-xs font-semibold uppercase tracking-widest text-slate-500">
+            <span>Property viewing agreement</span>
+            <span dir="rtl" lang="ar" className="normal-case tracking-normal">اتفاقية معاينة عقار</span>
           </p>
+          <h1 className="mt-2 text-2xl font-semibold text-slate-900 sm:text-3xl">{clientName}</h1>
+          <div className="mt-2 grid gap-2 text-base text-slate-600 sm:grid-cols-2 sm:gap-8">
+            <p>
+              Please read before the viewing. In short: you deal with the owner only through PropGroup, and if you buy,
+              PropGroup&apos;s fee is <strong className="text-slate-900">{terms.feeLabel}</strong>
+              {terms.fee.type === 'PERCENT' ? ' of the purchase price' : ''}.
+            </p>
+            <p dir="rtl" lang="ar" className="text-right leading-loose">
+              يُرجى القراءة قبل المعاينة. باختصار: تتعامل مع المالك عبر PropGroup فقط، وإذا اشتريت تكون أتعاب PropGroup{' '}
+              <strong className="text-slate-900">{terms.feeLabel}</strong>
+              {terms.fee.type === 'PERCENT' ? ' من سعر الشراء' : ''}.
+            </p>
+          </div>
 
           <dl className="mt-5 grid gap-x-6 gap-y-3 rounded-xl bg-slate-50 p-4 text-base sm:grid-cols-2">
             <div><dt className="text-xs uppercase tracking-wide text-slate-500">Client</dt><dd className="font-medium text-slate-900">{clientName}</dd></div>
@@ -313,23 +324,22 @@ function NewAgreement() {
             </div>
           </dl>
 
-          <ol className="mt-6 space-y-5">
-            {terms.sections.map((s, i) => (
-              <li key={s.title}>
-                <h2 className="text-base font-semibold text-slate-900">{i + 1}. {s.title}</h2>
-                <p className="mt-1 text-base leading-relaxed text-slate-700">{s.body}</p>
-              </li>
-            ))}
-          </ol>
+          <AgreementTerms clauses={terms.sections} />
           <p className="mt-6 text-xs text-slate-400">Terms version {terms.version}</p>
         </article>
 
         <section className="mt-6 space-y-3">
           <Tick checked={accepted} onChange={setAccepted}>
             I, <strong>{clientName}</strong>, have read and accept this agreement, including PropGroup&apos;s fee of {terms.feeLabel} if I buy.
+            <span dir="rtl" lang="ar" className="mt-1 block text-right leading-loose">
+              أنا، <strong>{clientName}</strong>، قرأت هذه الاتفاقية وأقبلها، بما في ذلك أتعاب PropGroup البالغة {terms.feeLabel} في حال الشراء.
+            </span>
           </Tick>
           <Tick checked={noPrior} onChange={setNoPrior}>
             No other agent or the owner introduced me to these properties before today.
+            <span dir="rtl" lang="ar" className="mt-1 block text-right leading-loose">
+              لم يعرّفني أيّ وكيل آخر أو المالك بهذه العقارات قبل اليوم.
+            </span>
           </Tick>
           {!noPrior && (
             <div className="rounded-xl bg-amber-50 p-4">

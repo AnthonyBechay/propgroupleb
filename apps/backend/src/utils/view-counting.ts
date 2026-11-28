@@ -1,3 +1,5 @@
+import { prisma } from '@propgroup/db';
+import { logger } from './logger.js';
 import type { Request } from 'express';
 
 /**
@@ -33,4 +35,14 @@ export function shouldCountView(req: Request): boolean {
   }
 
   return true;
+}
+
+/**
+ * +1 view on a property, without touching Building.updatedAt. Both storefronts
+ * sort by "last modified"; a Prisma update would bump updatedAt on every visit
+ * and float the most-viewed properties to the top. Raw SQL leaves it alone.
+ */
+export function countBuildingView(buildingId: string): void {
+  prisma.$executeRaw`UPDATE "buildings" SET "views" = "views" + 1 WHERE "id" = ${buildingId}`
+    .catch((err: unknown) => logger.error('Failed to increment building views', err));
 }

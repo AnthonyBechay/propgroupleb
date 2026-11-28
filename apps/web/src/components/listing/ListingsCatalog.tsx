@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, Globe, ArrowUpRight, Home } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Globe, ArrowUpRight } from 'lucide-react'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { ListingsFilterBar } from '@/components/listing/ListingsFilterBar'
 import { ListingCard } from '@/components/listing/ListingCard'
@@ -69,16 +69,6 @@ export async function ListingsCatalog({
           </p>
 
           <div className="mt-5 flex flex-col sm:flex-row items-center justify-center gap-2.5">
-            {/* Sell/rent with us — routes to the free owner-submission form */}
-            <Link
-              href="/list-your-property"
-              className="group inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm transition-colors hover:bg-slate-100"
-            >
-              <Home className="h-4 w-4 text-slate-700" />
-              <span>Have a property? List it free — 0% commission</span>
-              <ArrowUpRight className="h-4 w-4 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-            </Link>
-
             {/* Cross-sell: foreign investment via the group's Georgia site */}
             <a
               href="https://propgrp.com"

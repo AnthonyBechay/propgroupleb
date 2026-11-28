@@ -8,6 +8,7 @@ import { apiClient, type ViewingAgreement } from '@/lib/api/client'
 import { useAdminData } from '@/lib/api/use-admin-data'
 import { LoadState } from '@/components/admin/ui/LoadState'
 import { AgreementShareButtons } from '@/components/admin/AgreementShareButtons'
+import { AgreementTerms, parseStoredTerms } from '@/components/admin/AgreementTerms'
 import { AgreementLetterhead } from '@/components/admin/AgreementLetterhead'
 import { useAuth } from '@/contexts/AuthContext'
 import { canDeleteAgreements, canVoidAgreements } from '@/lib/permissions'
@@ -67,13 +68,10 @@ export default function AgreementPage({ params }: { params: Promise<{ id: string
   const canVoid = a.status === 'SIGNED' && canVoidAgreements(user?.role)
   const canDelete = canDeleteAgreements(user?.role)
 
-  const sections = a.termsText.split(/\n\n/).map((block) => {
-    const [title, ...rest] = block.split('\n')
-    return { title, body: rest.join('\n') }
-  })
+  const clauses = parseStoredTerms(a.termsText)
 
   return (
-    <div className="mx-auto max-w-3xl pb-16 pt-2 sm:pt-6">
+    <div className="mx-auto max-w-4xl pb-16 pt-2 sm:pt-6">
       <Link href="/admin/agreements" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="h-4 w-4" /> Agreements
       </Link>
@@ -105,7 +103,10 @@ export default function AgreementPage({ params }: { params: Promise<{ id: string
           </div>
         )}
         <AgreementLetterhead logoUrl={a.logoUrl} office={a.office} />
-        <h2 className="text-xl font-semibold text-slate-900">Property viewing agreement</h2>
+        <h2 className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-semibold text-slate-900">
+          <span>Property viewing agreement</span>
+          {clauses.some((c) => c.bodyAr) && <span dir="rtl" lang="ar" className="text-lg">اتفاقية معاينة عقار</span>}
+        </h2>
 
         <dl className="mt-5 grid gap-x-6 gap-y-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
           <Item label="Client">{a.clientName}</Item>
@@ -129,14 +130,7 @@ export default function AgreementPage({ params }: { params: Promise<{ id: string
           </div>
         </dl>
 
-        <ol className="mt-6 space-y-4">
-          {sections.map((s) => (
-            <li key={s.title}>
-              <h3 className="text-sm font-semibold text-slate-900">{s.title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-slate-700">{s.body}</p>
-            </li>
-          ))}
-        </ol>
+        <AgreementTerms clauses={clauses} size="sm" />
 
         <div className="mt-6 space-y-1 text-sm">
           <p>☑ {a.clientName} read and accepted this agreement, including the fee of {a.feeLabel}.</p>

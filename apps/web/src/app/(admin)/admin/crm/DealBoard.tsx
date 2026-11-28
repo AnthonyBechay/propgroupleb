@@ -330,17 +330,23 @@ export function DealBoard({
 
       {/* The board is as tall as the window and each column scrolls inside it,
           so a long column never pushes the sideways scrollbar off the screen. */}
-      <div className={`flex gap-2.5 pb-3 max-lg:flex-col lg:h-[calc(100dvh-12.5rem)] lg:min-h-[420px] lg:pg-scroll-x`}>
+      <div
+        onDragEnd={() => { setDragging(null); setOver(null) }}
+        className={`flex gap-2.5 pb-3 max-lg:flex-col lg:h-[calc(100dvh-12.5rem)] lg:min-h-[420px] lg:pg-scroll-x`}
+      >
         {/* Two halves, said on screen: people (before any property is in play)
             and deals (one card per property). They used to run together as one
             row of ten columns, with nothing saying where one became the other. */}
-        <section className={`contents lg:flex-col lg:gap-1.5 lg:min-h-0 ${side === 'deals' ? 'lg:hidden' : 'lg:flex'}`} style={{ flex: `${PEOPLE_GROUPS.length} 0 ${PEOPLE_GROUPS.length * 182}px`, minWidth: 0 }}>
+        <section className={`contents lg:flex-col lg:gap-1.5 lg:min-h-0 lg:shrink-0 ${side === 'deals' ? 'lg:hidden' : 'lg:flex'}`}>
           <p className={`max-lg:hidden px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${fit ? 'lg:hidden' : ''}`}>
             People <span className="font-normal normal-case tracking-normal text-slate-400">· who owes the next message</span>
           </p>
-          <div className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1 lg:gap-2.5">
+          <div className="contents lg:flex lg:min-h-0 lg:flex-1 lg:gap-2.5">
         {PEOPLE_GROUPS.map((col) => {
           const cards = visibleClients.filter((c) => col.buckets.includes(c.bucket))
+          // An empty column is a thin strip, so the columns with work in them get
+          // the room. It opens while a card is being dragged, to be dropped on.
+          const collapsed = cards.length === 0 && !dragging
           return (
             <div
               key={col.key}
@@ -357,13 +363,14 @@ export function DealBoard({
                   if (id?.startsWith('client:')) onBook(id.slice(7), 'HOLD:CHECKING')
                 },
               } : {})}
-              className={`rounded-xl border lg:flex lg:min-h-0 lg:flex-col lg:min-w-0 lg:flex-1 lg:basis-0 ${
+              className={`rounded-xl border lg:flex lg:min-h-0 lg:flex-col lg:shrink-0 ${COLUMN_WIDTH(collapsed)} ${
                 over === col.key ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-slate-50/60'
               } ${
                 mobileColumn === col.key ? 'max-lg:block' : 'max-lg:hidden'
               }`}
             >
-              <div className="px-2.5 py-2 border-b border-slate-200 max-lg:hidden" title={col.hint}>
+              <CollapsedStrip show={collapsed} label={col.label} accent={col.accent} hint={col.hint} />
+              <div className={`px-3 py-2.5 border-b border-slate-200 max-lg:hidden ${collapsed ? 'lg:hidden' : ''}`} title={col.hint}>
                 <div className="flex items-center gap-1.5">
                   <span className={`h-2 w-2 rounded-full ${col.accent}`} />
                   <span className="text-sm font-semibold text-slate-900">{col.label}</span>
@@ -371,7 +378,7 @@ export function DealBoard({
                 </div>
               </div>
               <p className="px-2.5 pt-2 text-[11px] text-slate-500 lg:hidden">{col.hint}</p>
-              <div className="p-1.5 space-y-1.5 min-h-[120px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain">
+              <div className={`p-2 space-y-2 min-h-[120px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain ${collapsed ? 'lg:hidden' : ''}`}>
                 {cards.map((c) => (
                   <ClientCard key={c.id} client={c} team={team} onAssigned={onAssigned} tag={col.buckets.length > 1 ? BUCKET_TAG[c.bucket] : undefined} focused={c.id === focusLeadId} onOpenClient={onOpenClient} onOpenChat={onOpenChat} onBook={onBook} onDragStart={() => setDragging(`client:${c.id}`)} />
                 ))}
@@ -386,14 +393,15 @@ export function DealBoard({
 
         <div className={`max-lg:hidden w-px shrink-0 self-stretch bg-slate-300 my-1 ${fit ? 'lg:hidden' : ''}`} aria-hidden />
 
-        <section className={`contents lg:flex-col lg:gap-1.5 lg:min-h-0 ${side === 'people' ? 'lg:hidden' : 'lg:flex'}`} style={{ flex: `${dealCols.length} 0 ${dealCols.length * 182}px`, minWidth: 0 }}>
+        <section className={`contents lg:flex-col lg:gap-1.5 lg:min-h-0 lg:shrink-0 ${side === 'people' ? 'lg:hidden' : 'lg:flex'}`}>
           <p className={`max-lg:hidden px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${fit ? 'lg:hidden' : ''}`}>
             Deals <span className="font-normal normal-case tracking-normal text-slate-400">· one card per property</span>
           </p>
-          <div className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1 lg:gap-2.5">
+          <div className="contents lg:flex lg:min-h-0 lg:flex-1 lg:gap-2.5">
         {dealCols.map((col) => {
           const cards = filtered.filter((d) => dealColumnOf(d) === col.key)
           const value = cards.reduce((t, d) => t + (dealCommission(d)?.usd ?? 0), 0)
+          const collapsed = cards.length === 0 && !dragging
 
           return (
             <div
@@ -415,13 +423,14 @@ export function DealBoard({
                 if (!deal || dealColumnOf(deal) === col.key) return
                 onMove(id, col.stage)
               }}
-              className={`rounded-xl border transition-colors lg:flex lg:min-h-0 lg:flex-col lg:min-w-0 lg:flex-1 lg:basis-0 ${
+              className={`rounded-xl border transition-colors lg:flex lg:min-h-0 lg:flex-col lg:shrink-0 ${COLUMN_WIDTH(collapsed)} ${
                 mobileColumn === col.key ? 'max-lg:block' : 'max-lg:hidden'
               } ${
                 over === col.key ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-slate-50/60'
               }`}
             >
-              <div className="px-2.5 py-2 border-b border-slate-200 max-lg:hidden" title={col.hint}>
+              <CollapsedStrip show={collapsed} label={col.label} accent={col.accent} hint={col.hint} />
+              <div className={`px-3 py-2.5 border-b border-slate-200 max-lg:hidden ${collapsed ? 'lg:hidden' : ''}`} title={col.hint}>
                 <div className="flex items-center gap-1.5">
                   <span className={`h-2 w-2 rounded-full ${col.accent}`} />
                   <span className="text-sm font-semibold text-slate-900">{col.label}</span>
@@ -436,7 +445,7 @@ export function DealBoard({
 
               <p className="px-2.5 pt-2 text-[11px] text-slate-500 lg:hidden">{col.hint}</p>
 
-              <div className="p-1.5 space-y-1.5 min-h-[120px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain">
+              <div className={`p-2 space-y-2 min-h-[120px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain ${collapsed ? 'lg:hidden' : ''}`}>
                 {cards.map((d) => (
                   <DealCard
                     key={d.id}
@@ -474,6 +483,25 @@ export function DealBoard({
 }
 
 const FLAGGED_CARD = 'bg-red-50 border-red-400 ring-1 ring-red-300'
+
+/**
+ * Columns have one fixed width and the board scrolls sideways, like any kanban.
+ * They used to share the screen width, so "Both" squeezed ten columns to ~180px:
+ * names cut to "Madam…", headers on two lines, and four empty columns as wide as
+ * the one holding 59 cards.
+ */
+const COLUMN_WIDTH = (collapsed: boolean) => (collapsed ? 'lg:w-11' : 'lg:w-[17.5rem]')
+
+/** An empty column on a computer: its name down a thin strip. */
+function CollapsedStrip({ show, label, accent, hint }: { show: boolean; label: string; accent: string; hint?: string }) {
+  return (
+    <div className={`hidden ${show ? 'lg:flex' : ''} h-full flex-col items-center gap-2 py-3`} title={hint ? `${label}: ${hint}` : label}>
+      <span className={`h-2 w-2 shrink-0 rounded-full ${accent}`} />
+      <span className="text-xs text-slate-400">0</span>
+      <span className="text-xs font-medium text-slate-500 [writing-mode:vertical-rl] whitespace-nowrap">{label}</span>
+    </div>
+  )
+}
 
 /** Why a card is red, and who made it so. */
 function FlagLine({ note, by }: { note?: string | null; by?: string | null }) {

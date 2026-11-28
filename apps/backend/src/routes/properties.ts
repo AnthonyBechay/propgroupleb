@@ -1,7 +1,7 @@
 import express, { type Request, type Response, type Router } from 'express';
 import { prisma } from '@propgroup/db';
 import { asyncHandler } from '../utils/errors.js';
-import { shouldCountView } from '../utils/view-counting.js';
+import { shouldCountView, countBuildingView } from '../utils/view-counting.js';
 import { logger } from '../utils/logger.js';
 import { sendSuccess, sendPaginated, sendNotFound } from '../utils/response.js';
 import { buildPaginationResponse } from '../utils/pagination.js';
@@ -129,8 +129,10 @@ router.get(
     properties = applyDerivedFilters(properties, query as unknown as Record<string, unknown>);
 
     const sortOrder = query.sortOrder === 'asc' ? 1 : -1;
+    const time = (v: unknown) => new Date(String(v ?? 0)).getTime() || 0;
+    // Last modified first, then newest (see middleware/touch-listings.ts).
     const byCreated = (a: Record<string, unknown>, b: Record<string, unknown>) =>
-      new Date(String(b.createdAt ?? 0)).getTime() - new Date(String(a.createdAt ?? 0)).getTime();
+      time(b.updatedAt) - time(a.updatedAt) || time(b.createdAt) - time(a.createdAt);
 
     switch (query.sortBy) {
       case 'price':
@@ -143,7 +145,7 @@ router.get(
         properties.sort((a, b) => String(a.title).localeCompare(String(b.title)) * sortOrder);
         break;
       default:
-        // Featured first, then newest — the storefront's default ordering.
+        // Featured first, then last modified, then newest.
         properties.sort((a, b) => {
           if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
           return byCreated(a, b);
@@ -206,10 +208,7 @@ router.get(
 
     // Fire and forget.
     if (shouldCountView(req)) {
-      prisma.building
-        .update({ where: { id: building.id }, data: { views: { increment: 1 } } })
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .catch((err: any) => logger.error('Failed to increment building views', err));
+      countBuildingView(building.id);
     }
 
     sendSuccess(res, mapBuildingToProperty(building, { detail: true }));

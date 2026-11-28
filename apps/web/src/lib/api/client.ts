@@ -573,7 +573,7 @@ export interface ViewingTerms {
   defaultFee: ViewingFee;
   currencies: string[];
   protectionMonths: number;
-  sections: { title: string; body: string }[];
+  sections: { title: string; body: string; titleAr?: string; bodyAr?: string }[];
   branding?: { logoUrl: string | null; office: AgreementOffice };
 }
 

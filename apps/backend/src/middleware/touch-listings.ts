@@ -3,39 +3,60 @@ import { prisma } from '@propgroup/db';
 import { logger } from '../utils/logger.js';
 
 /**
- * The storefront sorts by "last modified" = Listing.updatedAt. A listing's own
- * row only changes when its price or status does, so an edit to the property
- * (photos, description, a unit, a finish) would leave it where it was. After
- * any successful admin write under /api/buildings/:id or /api/units/:id, this
- * bumps updatedAt on every listing of that property.
+ * Both storefronts sort by "last modified": Lebanon by Listing.updatedAt,
+ * Georgia by Building.updatedAt. A Prisma write only bumps the row it touches,
+ * so a unit or photo edit left the listing where it was, and a price change
+ * left the property where it was. After any successful admin write under
+ * /api/buildings, /api/units or /api/listings, this bumps updatedAt on the
+ * property and on every one of its listings, so all three move together.
  *
- * Building.updatedAt can't be used instead: the public page increments
- * Building.views on every visit, which bumps it too.
+ * View counts don't count as edits: see countBuildingView in view-counting.ts.
  */
-export function touchListingsAfterEdit(kind: 'building' | 'unit') {
+export function touchPropertyAfterEdit(kind: 'building' | 'unit' | 'listing') {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
     const id = req.path.split('/')[1];
-    if (!id || id === 'mine') return next();
 
     // Resolve the property before the handler runs: a deleted unit can't be looked up after.
     let buildingId: string | null = null;
     try {
-      buildingId = kind === 'building'
-        ? id
-        : (await prisma.unit.findUnique({ where: { id }, select: { buildingId: true } }))?.buildingId ?? null;
+      buildingId = await propertyOf(kind, id, req.body);
     } catch { /* not an id: leave it to the route */ }
     if (!buildingId) return next();
 
     res.on('finish', () => {
       if (res.statusCode < 200 || res.statusCode >= 300) return;
-      prisma.listing
-        .updateMany({
+      const now = new Date();
+      Promise.all([
+        prisma.building.updateMany({ where: { id: buildingId! }, data: { updatedAt: now } }),
+        prisma.listing.updateMany({
           where: { OR: [{ buildingId }, { unit: { buildingId } }] },
-          data: { updatedAt: new Date() },
-        })
-        .catch((err) => logger.error('Failed to touch listings after property edit', err));
+          data: { updatedAt: now },
+        }),
+      ]).catch((err) => logger.error('Failed to touch property after edit', err));
     });
     next();
   };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function propertyOf(kind: 'building' | 'unit' | 'listing', id: string | undefined, body: any): Promise<string | null> {
+  if (kind === 'building') return id || null; // POST / creates one: it is new anyway
+  if (kind === 'unit') {
+    if (!id || id === 'mine') return null;
+    return (await prisma.unit.findUnique({ where: { id }, select: { buildingId: true } }))?.buildingId ?? null;
+  }
+  if (!id) {
+    // POST /api/listings: the new listing names its property or unit.
+    if (typeof body?.buildingId === 'string' && body.buildingId) return body.buildingId;
+    if (typeof body?.unitId === 'string' && body.unitId) {
+      return (await prisma.unit.findUnique({ where: { id: body.unitId }, select: { buildingId: true } }))?.buildingId ?? null;
+    }
+    return null;
+  }
+  const l = await prisma.listing.findUnique({
+    where: { id },
+    select: { buildingId: true, unit: { select: { buildingId: true } } },
+  });
+  return l?.buildingId ?? l?.unit?.buildingId ?? null;
 }
