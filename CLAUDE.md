@@ -327,6 +327,24 @@ which is what "View on site" did. So:
   were renamed once on boot (`listing_readable_slugs_v1` in `crm-bootstrap.ts`).
   Never rename a slug without keeping the old one: it is already on WhatsApp.
 
+### "Last modified" is a real edit, never a view
+
+Both storefronts sort by last modified, then newest. `middleware/touch-listings.ts`
+bumps `updatedAt` on a property and all its listings after any admin write under
+`/api/buildings`, `/api/units` or `/api/listings`. View counts go through
+`countBuildingView()` (raw SQL) so a visit never moves a property up. Don't
+increment `views` with a Prisma `update`.
+
+### Viewing agreements are bilingual
+
+`config/viewing-terms.ts` holds every clause in English **and** Arabic (the
+Arabic prevails, clause 13); change both together and bump the version. Stored
+text marks the Arabic with `[ar] ` lines; English-only records predate it and
+must stay English-only on screen and in the PDF. The PDF embeds Noto Naskh
+Arabic from `apps/backend/assets/fonts/` via `@pdf-lib/fontkit` and lays Arabic
+out right to left itself. It prints Arabic without vowel marks: fontkit 1.1.1
+crashes positioning them.
+
 ### Preview
 
 `/preview/listings/:slug` renders `components/listing/ListingDetailView.tsx`,

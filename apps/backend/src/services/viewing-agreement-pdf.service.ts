@@ -64,6 +64,18 @@ const FOOTER_Y = 30;
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const hasArabic = (t: string) => ARABIC.test(t);
 
+/**
+ * Arabic as the PDF prints it: without the optional vowel marks (shadda,
+ * fatha, kasra…). @pdf-lib/fontkit 1.1.1 crashes positioning a mark on Noto
+ * Naskh ("Cannot read properties of null (reading 'xCoordinate')" in GPOS),
+ * and printed contracts are normally unvowelled anyway. The signed record and
+ * the screen keep the full text.
+ */
+const ARABIC_MARKS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const printable = (t: string) => t.replace(ARABIC_MARKS, '');
+/** No mark positioning, for the same crash. */
+const ARABIC_FEATURES = { mark: false, mkmk: false } as const;
+
 const FONT_DIR = fileURLToPath(new URL('../../assets/fonts/', import.meta.url));
 let arabicFontBytes: Promise<{ regular: Buffer; bold: Buffer } | null> | null = null;
 function loadArabicFonts() {
@@ -82,6 +94,12 @@ function loadArabicFonts() {
 
 /** A wrapped line, and whether it reads right to left. */
 type Line = { text: string; rtl: boolean };
+
+/** A paragraph reads right to left when its first letter is Arabic (the Unicode rule). */
+function startsArabic(t: string): boolean {
+  const m = t.match(/[A-Za-z\u00C0-\u024F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/);
+  return !!m && ARABIC.test(m[0]);
+}
 
 /** Map to what Helvetica (WinAnsi) can draw; pdf-lib throws on anything else. */
 function safe(text: string): string {
@@ -146,7 +164,7 @@ class Writer {
   /** One word's width, in whichever font draws it. */
   private wordWidth(word: string, size: number, bold: boolean) {
     return this.rtl(word)
-      ? this.arabic(bold).widthOfTextAtSize(word, size)
+      ? this.arabic(bold).widthOfTextAtSize(printable(word), size)
       : this.latin(bold).widthOfTextAtSize(safe(word), size);
   }
 
@@ -157,11 +175,12 @@ class Writer {
     return words.reduce((n, wd) => n + this.wordWidth(wd, size, bold), 0) + space * Math.max(0, words.length - 1);
   }
 
-  wrap(text: string, size: number, bold: boolean, width: number): Line[] {
+  wrap(text: string, size: number, bold: boolean, width: number, base?: 'ltr'): Line[] {
     const lines: Line[] = [];
     for (const raw of text.replace(/\r/g, '').split('\n')) {
-      const rtl = this.rtl(raw);
-      const para = rtl ? raw : safe(raw);
+      const rtl = this.rtl(raw) && base !== 'ltr' && startsArabic(raw);
+      // Arabic words keep their letters for the Arabic font, in either direction.
+      const para = this.rtl(raw) ? raw : safe(raw);
       let line = '';
       for (const word of para.split(/\s+/).filter(Boolean)) {
         const next = line ? `${line} ${word}` : word;
@@ -175,8 +194,8 @@ class Writer {
   }
 
   /** Height `text` would take, without drawing it. */
-  measure(text: string, size: number, bold: boolean, width: number, lead = 1.4) {
-    return this.wrap(text, size, bold, width).length * size * lead;
+  measure(text: string, size: number, bold: boolean, width: number, lead = 1.4, base?: 'ltr') {
+    return this.wrap(text, size, bold, width, base).length * size * lead;
   }
 
   /**
@@ -185,8 +204,43 @@ class Writer {
    * ("2.5%", "USD 5,000", "PropGroup") kept in reading order.
    */
   private drawLine(line: Line, x: number, width: number, y: number, size: number, bold: boolean, color: Color) {
-    if (!line.rtl) {
+    if (!line.rtl && !this.rtl(line.text)) {
       this.page.drawText(line.text, { x, y, size, font: this.latin(bold), color });
+      return;
+    }
+    if (!line.rtl) {
+      // An English line with Arabic in it (a client's name): left to right,
+      // each Arabic run's words in reverse so the run itself reads right to left.
+      const sp = this.latin(bold).widthOfTextAtSize(' ', size);
+      let cur = x;
+      const ws = line.text.split(/\s+/).filter(Boolean);
+      for (let i = 0; i < ws.length; ) {
+        const ar = hasArabic(ws[i]);
+        let j = i;
+        while (j < ws.length && hasArabic(ws[j]) === ar) j += 1;
+        const group = ws.slice(i, j);
+        if (ar) {
+          // "محمد الخنسا," — the comma belongs to the English sentence: after the run.
+          const last = group[group.length - 1].match(/^(.*?)([.,;:!?،]+)$/);
+          const tail = last && last[1] ? last[2] : '';
+          if (tail) group[group.length - 1] = last![1];
+          for (const [k, wd] of [...group].reverse().entries()) {
+            const t = printable(wd);
+            this.page.drawText(t, { x: cur, y, size, font: this.arabic(bold), color });
+            cur += this.arabic(bold).widthOfTextAtSize(t, size) + (k === group.length - 1 && tail ? 0 : sp);
+          }
+          if (tail) {
+            const tf = hasArabic(tail) ? this.arabic(bold) : this.latin(bold);
+            this.page.drawText(tail, { x: cur, y, size, font: tf, color });
+            cur += tf.widthOfTextAtSize(tail, size) + sp;
+          }
+        } else {
+          const t = safe(group.join(' '));
+          this.page.drawText(t, { x: cur, y, size, font: this.latin(bold), color });
+          cur += this.latin(bold).widthOfTextAtSize(t, size) + sp;
+        }
+        i = j;
+      }
       return;
     }
     const space = this.latin(bold).widthOfTextAtSize(' ', size);
@@ -194,30 +248,40 @@ class Writer {
     const words = line.text.split(/\s+/).filter(Boolean);
     for (let i = 0; i < words.length; ) {
       if (hasArabic(words[i])) {
-        const wd = this.arabic(bold).widthOfTextAtSize(words[i], size);
+        const word = printable(words[i]);
+        const wd = this.arabic(bold).widthOfTextAtSize(word, size);
         cursor -= wd;
-        this.page.drawText(words[i], { x: cursor, y, size, font: this.arabic(bold), color });
+        this.page.drawText(word, { x: cursor, y, size, font: this.arabic(bold), color });
         cursor -= space;
         i += 1;
         continue;
       }
       let j = i;
       while (j < words.length && !hasArabic(words[j])) j += 1;
-      const run = safe(words.slice(i, j).join(' '));
+      // "PropGroup." in an Arabic sentence: the full stop belongs to the
+      // sentence, so it goes on the run's left, where an RTL sentence ends.
+      const joined = safe(words.slice(i, j).join(' '));
+      const m = joined.match(/^(.*?)([.,;:!?]+)$/);
+      const run = m && m[1] ? m[1] : joined;
+      const tail = m && m[1] ? m[2] : '';
       cursor -= this.latin(bold).widthOfTextAtSize(run, size);
       this.page.drawText(run, { x: cursor, y, size, font: this.latin(bold), color });
+      if (tail) {
+        cursor -= this.latin(bold).widthOfTextAtSize(tail, size);
+        this.page.drawText(tail, { x: cursor, y, size, font: this.latin(bold), color });
+      }
       cursor -= space;
       i = j;
     }
   }
 
-  text(text: string, opts: { size?: number; bold?: boolean; color?: Color; gap?: number; x?: number; width?: number; lead?: number; keep?: boolean } = {}) {
+  text(text: string, opts: { size?: number; bold?: boolean; color?: Color; gap?: number; x?: number; width?: number; lead?: number; keep?: boolean; base?: 'ltr' } = {}) {
     const size = opts.size ?? 10;
     const bold = !!opts.bold;
     const x = opts.x ?? MARGIN;
     const width = opts.width ?? this.width - (x - MARGIN);
     const lineH = size * (opts.lead ?? 1.4);
-    for (const line of this.wrap(text, size, bold, width)) {
+    for (const line of this.wrap(text, size, bold, width, opts.base)) {
       if (!opts.keep) this.ensure(lineH);
       this.drawLine(line, x, width, this.y - size, size, bold, opts.color ?? INK);
       this.y -= lineH;
@@ -229,8 +293,8 @@ class Writer {
   at(text: string, x: number, y: number, opts: { size?: number; bold?: boolean; color?: Color; right?: boolean } = {}) {
     const size = opts.size ?? 9;
     const bold = !!opts.bold;
-    const rtl = this.rtl(text);
-    const t = rtl ? text : safe(text);
+    const rtl = this.rtl(text) && startsArabic(text);
+    const t = this.rtl(text) ? text : safe(text);
     const w = this.widthOf(t, size, bold);
     const dx = opts.right ? x - w : x;
     this.drawLine({ text: t, rtl }, dx, w, y, size, bold, opts.color ?? INK);
@@ -290,11 +354,16 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
   if (arBytes) {
     doc.registerFontkit(fontkit);
     ar = {
-      font: await doc.embedFont(arBytes.regular, { subset: true }),
-      bold: await doc.embedFont(arBytes.bold, { subset: true }),
+      font: await doc.embedFont(arBytes.regular, { subset: true, features: ARABIC_FEATURES }),
+      bold: await doc.embedFont(arBytes.bold, { subset: true, features: ARABIC_FEATURES }),
     };
   }
   const w = new Writer(doc, font, bold, ar);
+  // Arabic headings, summary and declarations only on an agreement signed with
+  // the Arabic terms. An older, English-only one must not gain text the client
+  // never saw. (Arabic names still print on either.)
+  const clauses = parseStoredTerms(a.termsText);
+  const bilingual = !!ar && clauses.some((c) => c.bodyAr);
   const right = A4.w - MARGIN;
 
   // ── Letterhead: logo left, office right, a firm line under both ──
@@ -337,7 +406,7 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
   // ── Title, with the reference and date on the right ──
   const titleTop = w.y;
   w.text('Property viewing agreement', { size: 22, bold: true, gap: 3, width: w.width - 170 });
-  if (ar) w.text('اتفاقية معاينة عقار', { size: 15, bold: true, gap: 4, width: w.width - 170 });
+  if (bilingual) w.text('اتفاقية معاينة عقار', { size: 15, bold: true, gap: 4, width: w.width - 170 });
   w.text(`Between ${agency} and ${a.clientName}`, { size: 10.5, color: MUTED, width: w.width - 170 });
   w.at('REFERENCE', right, titleTop - 7, { size: 6.8, bold: true, color: MUTED, right: true });
   w.at(a.ref, right, titleTop - 20, { size: 11, bold: true, right: true });
@@ -366,7 +435,7 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
   const pad = 14;
   const innerW = w.width - pad * 2;
   const colW = innerW / 2;
-  const rowH = (i: number) => 11 + Math.max(...pairs.slice(i, i + 2).map(([, v]) => w.measure(v || ' ', 10, true, colW - 12))) + 8;
+  const rowH = (i: number) => 11 + Math.max(...pairs.slice(i, i + 2).map(([, v]) => w.measure(v || ' ', 10, true, colW - 12, 1.4, 'ltr'))) + 8;
   const props = [
     ...a.properties.map((p) => ({ ref: p.ref, text: `${p.title}${p.city ? ` - ${p.city}` : ''}` })),
     ...(a.propertyNote ? [{ ref: null as string | null, text: a.propertyNote }] : []),
@@ -387,7 +456,7 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
       w.y = rowTop;
       const x = MARGIN + pad + c * colW;
       w.label(label, x, { keep: true, gap: 2 });
-      w.text(value, { size: 10, bold: true, x, width: colW - 12, keep: true });
+      w.text(value, { size: 10, bold: true, x, width: colW - 12, keep: true, base: 'ltr' });
     });
     w.y = rowTop - h;
   }
@@ -410,7 +479,7 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
     `If you buy one of them, ${agency}'s fee is ${a.feeLabel}${isPercent ? ' of the purchase price' : ''}.`,
     'If someone else introduced you to any of them before today, say so below.',
   ];
-  if (ar) {
+  if (bilingual) {
     points[0] += `\nلمدة ${months} شهراً، تتعامل مع مالك هذه العقارات أو مطوّرها عبر ${agency} فقط.`;
     points[1] += `\nإذا اشتريت أحدها، تكون أتعاب ${agency} ${a.feeLabel}${isPercent ? ' من سعر الشراء' : ''}.`;
     points[2] += '\nإذا عرّفك شخص آخر بأيّ منها قبل اليوم، صرّح بذلك أدناه.';
@@ -423,7 +492,7 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
   {
     const headTop = w.y;
     w.text('In short', { size: 10, bold: true, x: MARGIN + 16, keep: true, gap: 2 });
-    if (ar) { w.at('باختصار', right - 16, headTop - 10, { size: 10, bold: true, right: true }); }
+    if (bilingual) { w.at('باختصار', right - 16, headTop - 10, { size: 10, bold: true, right: true }); }
   }
   for (const t of points) {
     const rowTop = w.y;
@@ -433,8 +502,6 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
   w.y -= 9 + 16;
 
   // ── The terms, numbered: English left, Arabic right ──
-  const clauses = parseStoredTerms(a.termsText);
-  const bilingual = !!ar && clauses.some((c) => c.bodyAr);
   const labelTop = w.y;
   w.label('Terms', MARGIN, { gap: 8 });
   if (bilingual) w.at('البنود', right, labelTop - 7, { size: 7.5, bold: true, color: MUTED, right: true });
@@ -476,14 +543,14 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
   w.check(
     true,
     `I, ${a.clientName}, have read and accept this agreement, including ${agency}'s fee of ${a.feeLabel} if I buy.` +
-      (ar ? `\nأنا، ${a.clientName}، قرأت هذه الاتفاقية وأقبلها، بما في ذلك أتعاب ${agency} البالغة ${a.feeLabel} في حال الشراء.` : ''),
+      (bilingual ? `\nأنا، ${a.clientName}، قرأت هذه الاتفاقية وأقبلها، بما في ذلك أتعاب ${agency} البالغة ${a.feeLabel} في حال الشراء.` : ''),
   );
   w.check(
     a.noPriorIntroduction,
     a.noPriorIntroduction
-      ? 'No one else introduced me to these properties before today.' + (ar ? '\nلم يعرّفني أحد آخر بهذه العقارات قبل اليوم.' : '')
+      ? 'No one else introduced me to these properties before today.' + (bilingual ? '\nلم يعرّفني أحد آخر بهذه العقارات قبل اليوم.' : '')
       : `I was introduced to some of these properties before today${a.priorIntroductionNote ? `: ${a.priorIntroductionNote}` : '.'}` +
-        (ar ? '\nسبق أن عُرّفت ببعض هذه العقارات قبل اليوم.' : ''),
+        (bilingual ? '\nسبق أن عُرّفت ببعض هذه العقارات قبل اليوم.' : ''),
   );
   w.y -= 10;
 
@@ -504,7 +571,7 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
     w.at('(signature kept in the back office)', MARGIN + 10, boxTop - sigH / 2, { size: 8.5, color: MUTED });
   }
   w.y = boxTop - sigH - 8;
-  w.text(a.clientName, { size: 10, bold: true, keep: true });
+  w.text(a.clientName, { size: 10, bold: true, keep: true, base: 'ltr' });
   w.text(fmt(a.signedAt), { size: 8.5, color: MUTED, keep: true });
   const leftBottom = w.y;
 
@@ -539,7 +606,11 @@ export async function renderViewingAgreementPdf(a: AgreementForPdf, timeZone = '
     if (c !== safe(contact)) c = `${c.trimEnd()}...`;
     p.drawText(c, { x: right - font.widthOfTextAtSize(c, 7), y: FOOTER_Y, size: 7, font, color: MUTED });
     if (i > 0) {
-      p.drawText(safe(`${agency}  |  Property viewing agreement ${a.ref}  |  ${a.clientName}`), { x: MARGIN, y: A4.h - 30, size: 7.5, font, color: MUTED });
+      // Through the writer, so an Arabic client name prints as Arabic, not "????".
+      const onPage = w.page;
+      w.page = p;
+      w.at(`${agency}  |  Property viewing agreement ${a.ref}  |  ${a.clientName}`, MARGIN, A4.h - 30, { size: 7.5, color: MUTED });
+      w.page = onPage;
     }
   });
 
