@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   Loader2, CalendarCheck, Clock, Search, ThumbsDown, Trash2, SkipForward, Send,
-  MessageCircle, Instagram, Bot, UserRound, CheckCircle2, Undo2, ExternalLink, ArrowLeft, Phone,
+  MessageCircle, Instagram, Bot, UserRound, CheckCircle2, Undo2, ExternalLink, ArrowLeft, Phone, MoreHorizontal, X,
 } from 'lucide-react'
 import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/toast'
@@ -94,6 +94,50 @@ const dial = (n: string | null | undefined) => {
   return /^\d{8,}$/.test(v) ? `+${v}` : v
 }
 
+/** A phone or tablet: there Enter in the reply box is a new line, not Send. */
+const touchScreen = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+
+function PhoneButton({
+  icon: Icon, label, onClick, dark = false, danger = false, disabled = false,
+}: {
+  icon: React.ComponentType<{ className?: string }>
+  label: string
+  onClick: () => void
+  dark?: boolean
+  danger?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 text-[11px] font-medium leading-tight disabled:opacity-40 ${
+        dark ? 'border-slate-900 bg-slate-900 text-white'
+        : danger ? 'border-red-200 bg-white text-red-700'
+        : 'border-slate-200 bg-white text-slate-800'
+      }`}
+    >
+      <Icon className="h-4 w-4" />
+      {label}
+    </button>
+  )
+}
+
+function SheetButton({
+  icon: Icon, label, onClick, disabled = false,
+}: {
+  icon: React.ComponentType<{ className?: string }>
+  label: string
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button onClick={onClick} disabled={disabled} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 px-3 text-left text-sm font-medium text-slate-800 disabled:opacity-40">
+      <Icon className="h-4 w-4 shrink-0" /> {label}
+    </button>
+  )
+}
+
 const clock = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -126,6 +170,10 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
   const [booking, setBooking] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [doneCount, setDoneCount] = useState(0)
+  // Phone: the rarer actions live in a sheet, and the button bar steps aside
+  // while the reply box has the keyboard, so the chat keeps the screen.
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [replyFocused, setReplyFocused] = useState(false)
   const [undo, setUndo] = useState<{ client: SortClient; at: number; label: string } | null>(null)
   const pending = useRef<{ client: SortClient; body: Record<string, unknown>; timer: ReturnType<typeof setTimeout> } | null>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
@@ -173,7 +221,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
 
   const loaded = current ? cache[current.id] : undefined
   useEffect(() => { chatEnd.current?.scrollIntoView({ block: 'end' }) }, [loaded, current?.id])
-  useEffect(() => { setReply(''); setNote('') }, [current?.id])
+  useEffect(() => { setReply(''); setNote(''); setMoreOpen(false) }, [current?.id])
 
   // ── Sending decisions ──────────────────────────────────────────────────────
   const send = useCallback(async (client: SortClient, body: Record<string, unknown>) => {
@@ -404,7 +452,17 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
             {queue === null ? 'Loading…' : total === 0 ? 'Nobody waiting on a decision.' : `${total} to sort${doneCount ? ` · ${doneCount} done` : ''}`}
           </p>
         </div>
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+        <select
+          value={market}
+          onChange={(e) => { flush(); setMarket(e.target.value as Market) }}
+          aria-label="Market"
+          className="min-h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 sm:hidden"
+        >
+          <option value="ALL">All</option>
+          <option value="LEBANON">{MARKET_META.LEBANON.label}</option>
+          <option value="INTERNATIONAL">{MARKET_META.INTERNATIONAL.label}</option>
+        </select>
+        <div className="hidden rounded-lg border border-slate-200 bg-white p-0.5 text-sm sm:inline-flex">
           {(['ALL', 'LEBANON', 'INTERNATIONAL'] as Market[]).map((m) => (
             <button
               key={m}
@@ -415,7 +473,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
             </button>
           ))}
         </div>
-        <Link href="/admin/crm" className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50">
+        <Link href="/admin/crm" className="hidden min-h-9 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 lg:inline-block">
           Board
         </Link>
       </div>
@@ -441,7 +499,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
           </div>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-3">
           {/* The person and their chat */}
           <section
             className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white"
@@ -455,7 +513,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               else if (end - start > 80) back()
             }}
           >
-            <header className={`border-b border-slate-100 px-4 py-3 ${current.flag ? 'bg-red-50' : ''}`}>
+            <header className={`border-b border-slate-100 px-3 py-2 lg:px-4 lg:py-3 ${current.flag ? 'bg-red-50' : ''}`}>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -471,21 +529,29 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                       </a>
                     )}
                   </div>
-                  <p className={`mt-0.5 text-sm ${current.bucket === 'TO_ANSWER' ? 'text-red-700' : 'text-amber-700'}`}>{current.why}</p>
+                  <p className={`mt-0.5 line-clamp-2 text-xs lg:text-sm ${current.bucket === 'TO_ANSWER' ? 'text-red-700' : 'text-amber-700'}`}>{current.why}</p>
                   {current.flag && <p className="text-xs text-red-700">Flagged{current.flag.note ? `: ${current.flag.note}` : ''}{current.flag.by ? ` · ${current.flag.by}` : ''}</p>}
-                  {current.adLabel && <p className="truncate text-xs text-slate-500">From the ad: {current.adLabel}</p>}
+                  {current.adLabel && <p className="hidden truncate text-xs text-slate-500 lg:block">From the ad: {current.adLabel}</p>}
                 </div>
                 <span className="shrink-0 text-xs text-slate-400">{index + 1} / {total}</span>
+                <button
+                  onClick={() => setMoreOpen(true)}
+                  aria-label="More actions"
+                  className="-my-1 -mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
+                >
+                  <MoreHorizontal className="h-5 w-5" />
+                </button>
               </div>
               {chips.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {chips.map((c) => <span key={c} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{c}</span>)}
+                // One swipeable line on a phone; wraps on a desktop.
+                <div className="mt-1.5 flex gap-1.5 overflow-x-auto lg:mt-2 lg:flex-wrap lg:overflow-visible">
+                  {chips.map((c) => <span key={c} className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{c}</span>)}
                 </div>
               )}
-              {lead?.notes && current.chat && <p className="mt-2 line-clamp-2 text-xs text-slate-500">Notes: {lead.notes}</p>}
+              {lead?.notes && current.chat && <p className="mt-2 hidden line-clamp-2 text-xs text-slate-500 lg:block">Notes: {lead.notes}</p>}
             </header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-3 py-3">
+            <div className="min-h-[12rem] flex-1 overflow-y-auto overscroll-contain bg-slate-50 px-3 py-3 lg:min-h-0">
               {!loaded ? (
                 <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-5 w-5 animate-spin" /></div>
               ) : !current.chat ? (
@@ -528,10 +594,13 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                       ref={replyBox}
                       value={reply}
                       onChange={(e) => setReply(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendReply() } }}
-                      rows={2}
-                      placeholder={`Reply to ${current.name}… (Enter sends and moves on)`}
-                      className="min-h-11 flex-1 resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:outline-none"
+                      // Enter sends on a keyboard; on a phone it is a new line and Send sends.
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !touchScreen()) { e.preventDefault(); void sendReply() } }}
+                      onFocus={() => setReplyFocused(true)}
+                      onBlur={() => setReplyFocused(false)}
+                      rows={1}
+                      placeholder={`Reply to ${current.name}…`}
+                      className="min-h-11 flex-1 resize-none lg:min-h-[4.5rem] rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:outline-none"
                     />
                     <button
                       onClick={() => void sendReply()}
@@ -555,8 +624,26 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
             )}
           </section>
 
+          {/* Phone: two rows of small buttons; the rest is under ⋯ */}
+          {!replyFocused && (
+            <div className="grid shrink-0 grid-cols-4 gap-1.5 pb-[env(safe-area-inset-bottom)] lg:hidden">
+              {!current.supplyOnly ? (
+                <PhoneButton dark icon={CalendarCheck} label={meeting ? 'Meeting' : 'Viewing'} onClick={openBooking} />
+              ) : (
+                <PhoneButton icon={UserRound} label="Card" onClick={() => setDrawer(true)} disabled={!lead} />
+              )}
+              <PhoneButton icon={Phone} label="Called" onClick={() => void logCall()} disabled={sending} />
+              <PhoneButton icon={Search} label="Checking" onClick={() => decide(DECISIONS[3])} />
+              <PhoneButton icon={SkipForward} label="Skip" onClick={skip} />
+              <PhoneButton icon={Clock} label="3 days" onClick={() => decide(DECISIONS[0])} />
+              <PhoneButton icon={Clock} label="1 week" onClick={() => decide(DECISIONS[1])} />
+              <PhoneButton danger icon={ThumbsDown} label="Not int." onClick={() => decide(DECISIONS[4])} />
+              <PhoneButton danger icon={Trash2} label="Noise" onClick={() => decide(DECISIONS[5])} />
+            </div>
+          )}
+
           {/* Decisions */}
-          <aside className="flex shrink-0 flex-col gap-2 lg:w-72">
+          <aside className="hidden shrink-0 flex-col gap-2 lg:flex lg:w-72">
             <input
               id="sort-note"
               value={note}
@@ -630,6 +717,44 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               Keys: 1–7 decide · L logged a call · S skip · ← back · R reply · N note · U undo · C client card
             </p>
           </aside>
+        </div>
+      )}
+
+      {moreOpen && current && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/30 lg:hidden" onClick={() => setMoreOpen(false)}>
+          <div
+            className="w-full space-y-2 rounded-t-2xl bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold text-slate-900">{current.name}</p>
+              <button onClick={() => setMoreOpen(false)} aria-label="Close" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={200}
+              placeholder="Note: what you're waiting for, or what was said"
+              className="min-h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-slate-400 focus:outline-none"
+            />
+            <p className="text-[11px] text-slate-500">The note goes with Called, Checking or a ping. Type it, then pick one below or on the bar.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <SheetButton icon={Clock} label="Ping in 3 days" onClick={() => decide(DECISIONS[0])} />
+              <SheetButton icon={Clock} label="Ping in a week" onClick={() => decide(DECISIONS[1])} />
+              <SheetButton icon={Clock} label="Ping in a month" onClick={() => decide(DECISIONS[2])} />
+              <SheetButton icon={Search} label="Checking for them" onClick={() => decide(DECISIONS[3])} />
+              <SheetButton icon={Phone} label="I called them" onClick={() => { setMoreOpen(false); void logCall() }} />
+              <SheetButton icon={UserRound} label="Client card" onClick={() => { setMoreOpen(false); setDrawer(true) }} disabled={!lead} />
+              {current.chat && (
+                <Link href={`/admin/inbox?c=${current.chat.id}`} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-800">
+                  <ExternalLink className="h-4 w-4 shrink-0" /> Full chat
+                </Link>
+              )}
+              <SheetButton icon={ArrowLeft} label="Previous person" onClick={() => { setMoreOpen(false); back() }} />
+            </div>
+          </div>
         </div>
       )}
 
