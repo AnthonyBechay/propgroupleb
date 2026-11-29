@@ -20,7 +20,7 @@ import {
   ListFilter,
   ClipboardList,
   UserSearch,
-  X, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature,
+  X, Layers, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature,
 } from 'lucide-react'
 import { CITY_MAPS } from '@/lib/city-maps'
 import { useAuth } from '@/contexts/AuthContext'
@@ -35,9 +35,11 @@ interface NavItem {
   match?: string[]
   /** Which count to badge it with — something arrived and nobody has looked. */
   badge?: BadgeKey
+  /** Sub-routes that are their own menu entry, so this one stays unlit there. */
+  except?: string[]
 }
 
-type BadgeKey = 'inbox' | 'inquiries' | 'contacts' | 'submissions'
+type BadgeKey = 'inbox' | 'sort' | 'inquiries' | 'contacts' | 'submissions'
 
 interface NavGroup {
   id: string
@@ -68,7 +70,10 @@ const GROUPS: NavGroup[] = [
     label: 'Clients',
     items: [
       { name: 'WhatsApp', href: '/admin/inbox', icon: MessageCircle, badge: 'inbox' },
-      { name: 'Pipeline', href: '/admin/crm', icon: UserSearch },
+      // Sort first: it is where a day's backlog gets cleared, one person at a
+      // time. The badge is how many people are waiting on a decision.
+      { name: 'Sort', href: '/admin/crm/sort', icon: Layers, badge: 'sort' },
+      { name: 'Pipeline', href: '/admin/crm', icon: UserSearch, except: ['/admin/crm/sort'] },
       { name: 'Clients', href: '/admin/clients', icon: Users },
       { name: 'Viewing agreements', href: '/admin/agreements', icon: FileSignature },
       { name: 'Inquiries', href: '/admin/inquiries', icon: MessageSquare, badge: 'inquiries' },
@@ -170,6 +175,7 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
 }
 
 function isActive(pathname: string, item: NavItem): boolean {
+  if (item.except?.some((h) => pathname === h || pathname.startsWith(h + '/'))) return false
   const all = [item.href, ...(item.match ?? [])]
   return all.some((h) => pathname === h || pathname.startsWith(h + '/'))
 }
@@ -182,6 +188,7 @@ function isActive(pathname: string, item: NavItem): boolean {
 function useNavCounts(role: Role, pathname: string): Partial<Record<BadgeKey, number>> {
   const [counts, setCounts] = useState<Partial<Record<BadgeKey, number>>>({})
   const canInbox = canAccessAdminPath(role, '/admin/inbox')
+  const canSort = canAccessAdminPath(role, '/admin/crm/sort')
   const canRest = canAccessAdminPath(role, '/admin/inquiries')
   useEffect(() => {
     const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
@@ -193,20 +200,22 @@ function useNavCounts(role: Role, pathname: string): Partial<Record<BadgeKey, nu
         .catch(() => null)
     const check = async () => {
       if (document.visibilityState === 'hidden') return
-      const [inbox, rest] = await Promise.all([
+      const [inbox, sort, rest] = await Promise.all([
         canInbox ? get('/api/crm/inbox/unread/count') : null,
+        canSort ? get('/api/crm/pipeline/sort/count') : null,
         canRest ? get('/api/admin/nav-counts') : null,
       ])
       if (!alive) return
       setCounts({
         ...(inbox ? { inbox: inbox.count ?? 0 } : {}),
+        ...(sort ? { sort: sort.count ?? 0 } : {}),
         ...(rest ? { inquiries: rest.inquiries ?? 0, contacts: rest.contacts ?? 0, submissions: rest.submissions ?? 0 } : {}),
       })
     }
     void check()
     const timer = setInterval(check, 60_000)
     return () => { alive = false; clearInterval(timer) }
-  }, [canInbox, canRest, pathname])
+  }, [canInbox, canSort, canRest, pathname])
   return counts
 }
 

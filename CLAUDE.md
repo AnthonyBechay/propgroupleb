@@ -377,6 +377,16 @@ pipeline; its ad account panel is Settings → Meta ads (`/admin/settings/ads`)
 and AI spend is Settings → AI usage. **Clients** (`/admin/clients`) is the
 directory. Plus a drawer per client.
 
+**Sort** (`/admin/crm/sort`, `crm/SortView.tsx`, first in the menu with a
+badge) clears the people backlog one person at a time: the chat on the left,
+big decision buttons on the right (book, ping 3d/1w/1m, checking, not
+interested, noise, skip; keys 1–7). The queue is `GET /api/crm/pipeline/sort`:
+everyone in **To answer**, plus Assistant/With you threads silent 3+ days with
+no ping planned. It shares `loadPipeline()` with the board, so the two never
+disagree. A decision waits 5 s before it is posted (`/pipeline/:id/action`) so
+Undo needs no server reversal; the next decision, hiding the tab or leaving
+sends it at once. Reply and follow-up go through the inbox routes.
+
 **Active, not "open".** `utils/client-activity.ts` (`activeClientWhere`) is the
 one definition of a client in play: a live deal, a chat or logged contact in
 30 days, a follow-up planned, on hold, or new in 30 days. Open-but-none-of-that

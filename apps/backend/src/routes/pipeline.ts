@@ -63,11 +63,12 @@ const SUPPLY = ['SELLER', 'LANDLORD'];
 
 type Bucket = 'TO_ANSWER' | 'ASSISTANT' | 'WITH_YOU' | 'ON_HOLD' | 'QUIET' | 'PING_LATER';
 
-// GET /api/crm/pipeline — open clients who have not reached a viewing yet
-router.get(
-  '/',
-  asyncHandler(async (req: Request, res: Response) => {
-    const market = req.query.market;
+/**
+ * Every open client who has not reached a viewing yet, each sorted into the
+ * column that says who owes the next message. One calculation for the board
+ * and for Sort, so the two can never disagree about who is waiting.
+ */
+async function loadPipeline(market: unknown) {
     const now = Date.now();
 
     const leads = await prisma.lead.findMany({
@@ -261,8 +262,7 @@ router.get(
       };
     })
       // A month of silence with nothing planned: off the board until they write.
-      .filter((c) => !['QUIET', 'WITH_YOU', 'ASSISTANT'].includes(c.bucket) || c.silentFor < DROP_MS)
-      .map(({ silentFor: _s, ...c }) => c);
+      .filter((c) => !['QUIET', 'WITH_YOU', 'ASSISTANT'].includes(c.bucket) || c.silentFor < DROP_MS);
 
     // Most urgent first within each column: waiting longest, then most recent.
     clients.sort((a, b) => {
@@ -272,7 +272,61 @@ router.get(
       return new Date(b.lastActivity).getTime() - new Date(a.lastActivity).getTime();
     });
 
-    sendSuccess(res, clients);
+    return clients;
+}
+
+type PipelineRow = Awaited<ReturnType<typeof loadPipeline>>[number];
+const publicRow = ({ silentFor: _s, ...c }: PipelineRow) => c;
+
+// GET /api/crm/pipeline — open clients who have not reached a viewing yet
+router.get(
+  '/',
+  asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, (await loadPipeline(req.query.market)).map(publicRow));
+  })
+);
+
+// ── Sort ─────────────────────────────────────────────────────────────────────
+// One person at a time, each needing a decision: someone owes them a message,
+// or the conversation has gone silent with nothing planned. Every decision
+// (reply, book, ping later, hold, not interested, noise) takes them out of the
+// queue until something new happens. Ping later, on hold and gone quiet are
+// decisions already made, so they never come back here by themselves.
+//
+//   TO_ANSWER                      — always: a person owes them
+//   WITH_YOU / ASSISTANT, silent 3+ days, nothing planned — a stalled talk
+const STALLED: PipelineRow['bucket'][] = ['WITH_YOU', 'ASSISTANT'];
+const inSort = (c: PipelineRow) =>
+  c.bucket === 'TO_ANSWER' || (STALLED.includes(c.bucket) && c.silentFor >= QUIET_MS && !c.pingAt);
+
+function sortQueue(rows: PipelineRow[]) {
+  const queue = rows.filter(inSort);
+  // People waiting on us first (longest wait first), then stalled talks,
+  // freshest first: a week's silence is easier to revive than a month's.
+  return [
+    ...queue.filter((c) => c.bucket === 'TO_ANSWER'),
+    ...queue.filter((c) => c.bucket !== 'TO_ANSWER').sort((a, b) => a.silentFor - b.silentFor),
+  ].map((c) => ({
+    ...publicRow(c),
+    why: c.bucket === 'TO_ANSWER'
+      ? c.reason ?? 'Waiting for you'
+      : `Stalled: no reply for ${Math.floor(c.silentFor / DAY_MS)} days and nothing planned`,
+  }));
+}
+
+// GET /api/crm/pipeline/sort — the queue, most urgent first
+router.get(
+  '/sort',
+  asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, sortQueue(await loadPipeline(req.query.market)));
+  })
+);
+
+// GET /api/crm/pipeline/sort/count — the menu badge
+router.get(
+  '/sort/count',
+  asyncHandler(async (_req: Request, res: Response) => {
+    sendSuccess(res, { count: (await loadPipeline(null)).filter(inSort).length });
   })
 );
 
