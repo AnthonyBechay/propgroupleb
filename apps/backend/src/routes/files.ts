@@ -1,10 +1,27 @@
 import express, { type Request, type Response, type Router } from 'express';
-import { getFileStream, getSignedFileUrl } from '../services/upload.service.js';
+import { getFileStream, getSignedFileUrl, BUCKET_NAME } from '../services/upload.service.js';
 import { asyncHandler } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+import { recordFileRead, storageUsageSnapshot } from '../utils/storage-usage.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { Readable } from 'stream';
 
 const router: Router = express.Router();
+
+/**
+ * GET /api/files/_usage
+ * What the proxy below has served since this process started: by bucket, by
+ * folder shape, by referer, and the most-read keys. Admin only. Part of the
+ * storage migration's monitoring phase — see utils/storage-usage.ts.
+ *
+ * Registered before the catch-all on purpose, or `_usage` would be read as an
+ * object key. (It lives under /api/files/ because the router is mounted
+ * there: a sibling path such as /api/files-usage never reaches this router.)
+ */
+router.get('/_usage', authenticateToken, requireAdmin, (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(storageUsageSnapshot());
+});
 
 /**
  * GET /api/files/*
@@ -42,9 +59,11 @@ router.get(
       const result = await getFileStream(key, range);
 
       if (!result.Body) {
+        recordFileRead(key, 'not-found', req.get('referer'));
         res.status(404).json({ error: 'File not found' });
         return;
       }
+      recordFileRead(key, BUCKET_NAME || 'canonical', req.get('referer'));
 
       // --- Response headers ---
       if (result.ContentType) {
@@ -87,9 +106,11 @@ router.get(
       }
     } catch (err: any) {
       if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) {
+        recordFileRead(key, 'not-found', req.get('referer'));
         res.status(404).json({ error: 'File not found' });
         return;
       }
+      recordFileRead(key, 'error', req.get('referer'));
       logger.error('File proxy error', err);
       res.status(500).json({ error: 'Failed to retrieve file' });
     }
