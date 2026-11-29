@@ -115,7 +115,8 @@ function ensureAbsoluteHttps(value: string): string {
  * number, so even the key is personal data.
  */
 export function isPrivateKey(key: string): boolean {
-  return key.startsWith('chats/');
+  // …including a chat file the storage migration moved to _trash/<date>/<bucket>/chats/…
+  return key.startsWith('chats/') || (key.startsWith('_trash/') && key.includes('/chats/'));
 }
 
 /** The bucket a new object with this key is written to. */

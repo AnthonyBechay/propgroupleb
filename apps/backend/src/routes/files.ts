@@ -3,6 +3,7 @@ import { getFileStream, isPrivateKey } from '../services/upload.service.js';
 import { asyncHandler } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { recordFileRead, storageUsageSnapshot } from '../utils/storage-usage.js';
+import { movedTo } from '../utils/storage-moves.js';
 import { authenticateToken, requireAdmin, optionalAuthenticateToken, isStaff } from '../middleware/auth.js';
 import { Readable } from 'stream';
 
@@ -125,6 +126,15 @@ router.get(
       }
     } catch (err: any) {
       if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) {
+        // Moved by the storage migration and cleaned up since: send the
+        // browser to where it lives now (old WhatsApp links, search engines).
+        const moved = await movedTo(key);
+        if (moved) {
+          recordFileRead(key, 'redirected', req.get('referer'));
+          res.setHeader('Cache-Control', isPrivate ? 'private, max-age=3600' : 'public, max-age=86400');
+          res.redirect(301, moved);
+          return;
+        }
         recordFileRead(key, 'not-found', req.get('referer'));
         res.status(404).json({ error: 'File not found' });
         return;
