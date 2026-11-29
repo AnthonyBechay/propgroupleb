@@ -100,6 +100,11 @@ export default function AdminSubmissionsPage() {
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('all')
   const [openId, setOpenId] = useState<string | null>(null)
+  // Arriving from Sort with ?open=<id>: that submission, already expanded.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('open')
+    if (id) setOpenId(id)
+  }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({})
   const [priceDraft, setPriceDraft] = useState<Record<string, string>>({})

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   Loader2, CalendarCheck, Clock, Search, ThumbsDown, Trash2, SkipForward, Send,
-  MessageCircle, Instagram, Bot, UserRound, CheckCircle2, Undo2, ExternalLink, ArrowLeft,
+  MessageCircle, Instagram, Bot, UserRound, CheckCircle2, Undo2, ExternalLink, ArrowLeft, Phone,
 } from 'lucide-react'
 import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/toast'
@@ -88,6 +88,12 @@ const ago = (iso: string | null | undefined) => {
   return `${Math.round(hours / 24)}d ago`
 }
 
+/** A number to dial: WhatsApp ids are bare digits, so they get their "+". */
+const dial = (n: string | null | undefined) => {
+  const v = (n ?? '').trim()
+  return /^\d{8,}$/.test(v) ? `+${v}` : v
+}
+
 const clock = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -107,7 +113,7 @@ function Attachment({ m }: { m: ChatMessage }) {
   return <a href={url} target="_blank" rel="noopener noreferrer" className="mb-1 block underline">Open attachment</a>
 }
 
-export function SortView() {
+function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
   const [market, setMarket] = useState<Market>('ALL')
   const [queue, setQueue] = useState<SortClient[] | null>(null)
@@ -307,6 +313,38 @@ export function SortView() {
     setBooking(true)
   }, [current, loaded, flush])
 
+  /**
+   * "I called them": logged on their history with the note as what was said.
+   * A lead form with no chat is then answered and leaves the queue. Someone
+   * with a chat still has a message waiting, so they stay for the next step.
+   */
+  const logCall = useCallback(async () => {
+    if (!current || sending) return
+    flush()
+    setSending(true)
+    try {
+      const res = await fetch(`${apiUrl}/api/crm/${current.id}/contact`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        // nextContactAt: null — the call honours a ping that had come due.
+        body: JSON.stringify({ channel: 'CALL', body: note.trim() || 'Called them (from Sort)', nextContactAt: null }),
+        signal: AbortSignal.timeout(20_000),
+      })
+      if (!res.ok) throw new Error()
+      if (current.chat) {
+        toast({ title: `Call with ${current.name} logged`, description: 'Now pick the next step.' })
+        setNote('')
+      } else {
+        toast({ title: `Call with ${current.name} logged` })
+        removeCurrent()
+      }
+    } catch {
+      alert('The call did not save. Try again.')
+    } finally {
+      setSending(false)
+    }
+  }, [apiUrl, current, note, sending, flush, removeCurrent])
+
   // ── Keyboard ───────────────────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -325,11 +363,12 @@ export function SortView() {
       if (e.key === 'r') { e.preventDefault(); replyBox.current?.focus(); return }
       if (e.key === 'n') { e.preventDefault(); document.getElementById('sort-note')?.focus(); return }
       if (e.key === 'u' || e.key === 'z') { e.preventDefault(); undoLast(); return }
-      if (e.key === 'c') { e.preventDefault(); if (loaded?.lead) setDrawer(true) }
+      if (e.key === 'c') { e.preventDefault(); if (loaded?.lead) setDrawer(true); return }
+      if (e.key === 'l') { e.preventDefault(); void logCall() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [booking, drawer, openBooking, decide, skip, back, undoLast, loaded])
+  }, [booking, drawer, openBooking, decide, skip, back, undoLast, loaded, logCall])
 
   // ── Render ─────────────────────────────────────────────────────────────────
   const total = queue?.length ?? 0
@@ -357,7 +396,10 @@ export function SortView() {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto">
-          <h1 className="text-lg font-semibold text-slate-900">Sort</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold text-slate-900">Sort</h1>
+            {switcher}
+          </div>
           <p className="text-xs text-slate-500">
             {queue === null ? 'Loading…' : total === 0 ? 'Nobody waiting on a decision.' : `${total} to sort${doneCount ? ` · ${doneCount} done` : ''}`}
           </p>
@@ -423,6 +465,11 @@ export function SortView() {
                       ? <Instagram className="h-4 w-4 text-pink-600" />
                       : current.chat ? <MessageCircle className="h-4 w-4 text-emerald-600" /> : null}
                     <span className="text-xs text-slate-400">{ago(current.lastActivity)}</span>
+                    {(lead?.phone || lead?.whatsapp) && (
+                      <a href={`tel:${dial(lead.phone || lead.whatsapp)}`} className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 underline">
+                        <Phone className="h-3 w-3" /> {dial(lead.phone || lead.whatsapp)}
+                      </a>
+                    )}
                   </div>
                   <p className={`mt-0.5 text-sm ${current.bucket === 'TO_ANSWER' ? 'text-red-700' : 'text-amber-700'}`}>{current.why}</p>
                   {current.flag && <p className="text-xs text-red-700">Flagged{current.flag.note ? `: ${current.flag.note}` : ''}{current.flag.by ? ` · ${current.flag.by}` : ''}</p>}
@@ -435,16 +482,20 @@ export function SortView() {
                   {chips.map((c) => <span key={c} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{c}</span>)}
                 </div>
               )}
-              {lead?.notes && <p className="mt-2 line-clamp-2 text-xs text-slate-500">Notes: {lead.notes}</p>}
+              {lead?.notes && current.chat && <p className="mt-2 line-clamp-2 text-xs text-slate-500">Notes: {lead.notes}</p>}
             </header>
 
             <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-3 py-3">
               {!loaded ? (
                 <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-5 w-5 animate-spin" /></div>
               ) : !current.chat ? (
-                <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-slate-500">
-                  <p>No chat with {current.name}: they came in through a {current.source === 'FACEBOOK_AD' ? 'lead form' : 'website enquiry'}.</p>
-                  {lead?.phone && <a href={`tel:${lead.phone}`} className="font-medium text-slate-900 underline">Call {lead.phone}</a>}
+                <div className="space-y-3">
+                  <p className="text-center text-xs text-slate-500">
+                    No chat with {current.name}: they came in through a {current.source === 'FACEBOOK_AD' ? 'lead form' : 'website form'}.
+                    {lead?.phone && <> <a href={`tel:${dial(lead.phone)}`} className="font-medium text-slate-900 underline">Call {dial(lead.phone)}</a></>}
+                    {lead?.email && <> · <a href={`mailto:${lead.email}`} className="underline">{lead.email}</a></>}
+                  </p>
+                  <History lead={lead} />
                 </div>
               ) : !thread ? (
                 <p className="py-10 text-center text-sm text-slate-400">Could not load the chat.</p>
@@ -511,7 +562,7 @@ export function SortView() {
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={200}
-              placeholder="Note for ping / checking (optional)"
+              placeholder="Note: what you're waiting for, or what was said on the call"
               className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-slate-400 focus:outline-none"
             />
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
@@ -540,6 +591,15 @@ export function SortView() {
                   </button>
                 )
               })}
+              <button
+                onClick={() => void logCall()}
+                disabled={sending}
+                className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <Phone className="h-4 w-4 shrink-0" />
+                <span className="flex-1">I called them</span>
+                <kbd className="hidden text-[11px] text-slate-400 lg:inline">L</kbd>
+              </button>
               <button onClick={back} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 lg:hidden">
                 <ArrowLeft className="h-4 w-4" /> Back
               </button>
@@ -567,7 +627,7 @@ export function SortView() {
               )}
             </div>
             <p className="hidden text-[11px] leading-relaxed text-slate-400 lg:block">
-              Keys: 1–7 decide · S skip · ← back · R reply · N note · U undo · C client card
+              Keys: 1–7 decide · L logged a call · S skip · ← back · R reply · N note · U undo · C client card
             </p>
           </aside>
         </div>
@@ -603,6 +663,289 @@ export function SortView() {
           onClose={() => setDrawer(false)}
           onChanged={() => { if (current) void loadOne(current) }}
         />
+      )}
+    </div>
+  )
+}
+
+/**
+ * What someone with no chat actually said: the form they sent (the client's
+ * notes) and their history, newest last like a chat.
+ */
+function History({ lead }: { lead: Lead | null }) {
+  if (!lead) return null
+  const contacts = [...(lead.contacts ?? [])].slice(0, 8).reverse()
+  return (
+    <div className="space-y-2">
+      {lead.notes && (
+        <div className="flex justify-start">
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-white px-3 py-2 text-sm text-slate-900 shadow-sm">
+            <span className="mb-1 block text-[11px] font-medium text-slate-500">What they sent</span>
+            {lead.notes}
+          </div>
+        </div>
+      )}
+      {contacts.map((c) => {
+        const theirs = c.outcome === 'Inbound'
+        return (
+          <div key={c.id} className={`flex ${theirs ? 'justify-start' : 'justify-end'}`}>
+            <div className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${theirs ? 'bg-white text-slate-900 shadow-sm' : 'bg-slate-200 text-slate-900'}`}>
+              <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                {c.channel === 'NOTE' ? (theirs ? 'They wrote' : 'Note') : c.channel.toLowerCase()} · {clock(c.contactedAt)}
+              </span>
+              {c.body}
+            </div>
+          </div>
+        )
+      })}
+      {!lead.notes && contacts.length === 0 && <p className="py-6 text-center text-sm text-slate-400">Nothing on file yet.</p>}
+    </div>
+  )
+}
+
+// ── Owners ────────────────────────────────────────────────────────────────────
+
+interface Submission {
+  id: string
+  createdAt: string
+  source: string
+  conversationId: string | null
+  sellerName: string
+  sellerPhone: string
+  sellerEmail: string | null
+  preferredContact: string | null
+  title: string
+  description: string | null
+  extraDetails: string | null
+  unitKind: string
+  intent: string
+  bedrooms: number | null
+  bathrooms: number | null
+  areaSqm: number | null
+  floor: number | null
+  price: number | null
+  currency: string
+  negotiable: boolean
+  city: string | null
+  neighborhood: string | null
+  caza: string | null
+  locationUrl: string | null
+  images: string[]
+  wantsPhotoVisit: boolean
+}
+
+/**
+ * Sort, both halves: people who need an answer, and owners offering a
+ * property (owner submissions, admin only). One page, so the menu has one
+ * badge for "things waiting on a decision".
+ */
+export function SortView() {
+  const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
+  const [tab, setTab] = useState<'people' | 'owners'>('people')
+  const [owners, setOwners] = useState<Submission[] | null>(null)
+
+  const loadOwners = useCallback(async () => {
+    try {
+      const res = await fetch(`${apiUrl}/api/crm/pipeline/sort/submissions`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+      setOwners(res.ok ? ((await res.json()).data ?? []) : [])
+    } catch {
+      setOwners([])
+    }
+  }, [apiUrl])
+  useEffect(() => { void loadOwners() }, [loadOwners])
+
+  const showOwners = tab === 'owners' || (owners?.length ?? 0) > 0
+  const switcher = showOwners ? (
+    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+      <button onClick={() => setTab('people')} className={`min-h-8 rounded-md px-3 ${tab === 'people' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+        People
+      </button>
+      <button onClick={() => setTab('owners')} className={`min-h-8 rounded-md px-3 ${tab === 'owners' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+        Owners {owners?.length ? <span className={tab === 'owners' ? 'text-white/70' : 'text-slate-400'}>{owners.length}</span> : null}
+      </button>
+    </div>
+  ) : null
+
+  return tab === 'people'
+    ? <PeopleSort switcher={switcher} />
+    : <OwnerSort switcher={switcher} owners={owners} setOwners={setOwners} reload={loadOwners} />
+}
+
+function OwnerSort({
+  switcher, owners, setOwners, reload,
+}: {
+  switcher: React.ReactNode
+  owners: Submission[] | null
+  setOwners: React.Dispatch<React.SetStateAction<Submission[] | null>>
+  reload: () => Promise<void>
+}) {
+  const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
+  const [index, setIndex] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const current = owners?.[index] ?? null
+  useEffect(() => { setNote('') }, [current?.id])
+
+  const total = owners?.length ?? 0
+  const skip = useCallback(() => { if (total) setIndex((i) => (i + 1) % total) }, [total])
+  const back = useCallback(() => { if (total) setIndex((i) => (i - 1 + total) % total) }, [total])
+
+  /** Review (IN_REVIEW) or reject (REJECTED): either way it leaves the queue. */
+  const decide = useCallback(async (status: 'IN_REVIEW' | 'REJECTED') => {
+    if (!current || busy) return
+    if (status === 'REJECTED' && !window.confirm(`Reject "${current.title}" from ${current.sellerName}?\n\nIt stays on the Owner submissions page under Rejected.`)) return
+    setBusy(true)
+    try {
+      const res = await fetch(`${apiUrl}/api/submissions/${current.id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, ...(note.trim() ? { adminNotes: note.trim().slice(0, 2000) } : {}) }),
+        signal: AbortSignal.timeout(20_000),
+      })
+      if (!res.ok) throw new Error()
+      toast({
+        title: status === 'IN_REVIEW' ? `${current.sellerName}: in review` : `${current.sellerName}: rejected`,
+        description: status === 'IN_REVIEW' ? 'On the Owner submissions page under In review, to price and publish.' : undefined,
+      })
+      const id = current.id
+      setOwners((list) => list?.filter((x) => x.id !== id) ?? list)
+      setIndex((i) => (i >= total - 1 ? 0 : i))
+    } catch {
+      alert('That did not save. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }, [apiUrl, current, busy, note, total, setOwners])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) { if (e.key === 'Escape') t.blur(); return }
+      if (e.key === '1') { e.preventDefault(); void decide('IN_REVIEW') }
+      else if (e.key === '7') { e.preventDefault(); void decide('REJECTED') }
+      else if (e.key === 's' || e.key === 'ArrowRight') { e.preventDefault(); skip() }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); back() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [decide, skip, back])
+
+  const facts = current ? [
+    current.intent === 'FOR_RENT' ? 'For rent' : 'For sale',
+    current.unitKind.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()),
+    current.bedrooms != null ? `${current.bedrooms} bed` : null,
+    current.bathrooms != null ? `${current.bathrooms} bath` : null,
+    current.areaSqm ? `${current.areaSqm} m²` : null,
+    current.floor != null ? `Floor ${current.floor}` : null,
+    current.price ? `${money(current.price, current.currency)}${current.negotiable ? ' (negotiable)' : ''}` : 'No price given',
+    [current.neighborhood, current.city, current.caza].filter(Boolean).join(', ') || null,
+    current.wantsPhotoVisit ? 'Wants us to take photos' : null,
+    current.source === 'CHAT' ? 'Offered on chat' : 'Website form',
+  ].filter((x): x is string => Boolean(x)) : []
+
+  return (
+    <div className="mx-auto flex h-[calc(100dvh-6rem)] max-w-7xl flex-col gap-3 sm:h-[calc(100dvh-6.5rem)] lg:h-[calc(100dvh-9rem)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold text-slate-900">Sort</h1>
+            {switcher}
+          </div>
+          <p className="text-xs text-slate-500">
+            {owners === null ? 'Loading…' : total === 0 ? 'No owner submissions waiting.' : `${total} owner${total === 1 ? '' : 's'} offering a property`}
+          </p>
+        </div>
+        <Link href="/admin/submissions" className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50">
+          All submissions
+        </Link>
+      </div>
+
+      {owners === null ? (
+        <div className="flex flex-1 items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+      ) : !current ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <CheckCircle2 className="h-12 w-12 text-emerald-500" />
+          <p className="text-lg font-semibold text-slate-900">No owners waiting</p>
+          <button onClick={() => void reload()} className="min-h-11 rounded-lg border border-slate-200 bg-white px-4 text-sm hover:bg-slate-50">Check again</button>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+          <section className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white">
+            <header className="border-b border-slate-100 px-4 py-3">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-base font-semibold text-slate-900">{current.title}</p>
+                  <p className="text-sm text-slate-600">
+                    {current.sellerName} ·{' '}
+                    <a href={`tel:${dial(current.sellerPhone)}`} className="underline">{dial(current.sellerPhone)}</a>
+                    {current.sellerEmail && <> · <a href={`mailto:${current.sellerEmail}`} className="underline">{current.sellerEmail}</a></>}
+                    {current.preferredContact && <span className="text-slate-400"> · prefers {current.preferredContact}</span>}
+                  </p>
+                  <p className="text-xs text-slate-400">Sent {ago(current.createdAt)}</p>
+                </div>
+                <span className="shrink-0 text-xs text-slate-400">{index + 1} / {total}</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {facts.map((f) => <span key={f} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{f}</span>)}
+              </div>
+            </header>
+            <div className="space-y-3 p-4">
+              {current.images.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {current.images.slice(0, 9).map((src) => (
+                    <a key={src} href={normalizeFileUrl(src)} target="_blank" rel="noopener noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={normalizeFileUrl(src)} alt="" loading="lazy" className="aspect-[4/3] w-full rounded-lg object-cover" />
+                    </a>
+                  ))}
+                </div>
+              )}
+              {current.description && <p className="whitespace-pre-wrap text-sm text-slate-800">{current.description}</p>}
+              {current.extraDetails && <p className="whitespace-pre-wrap text-sm text-slate-600">{current.extraDetails}</p>}
+              {current.locationUrl && (
+                <a href={current.locationUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm underline">
+                  <ExternalLink className="h-3.5 w-3.5" /> Location
+                </a>
+              )}
+            </div>
+          </section>
+
+          <aside className="flex shrink-0 flex-col gap-2 lg:w-72">
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={2000}
+              placeholder="Internal note (optional)"
+              className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-slate-400 focus:outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+              <button onClick={() => void decide('IN_REVIEW')} disabled={busy} className="col-span-2 inline-flex min-h-12 items-center gap-2 rounded-lg bg-slate-900 px-3 text-left text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40 lg:col-span-1">
+                <Search className="h-4 w-4 shrink-0" /><span className="flex-1">Worth it: start review</span>
+                <kbd className="hidden text-[11px] text-slate-400 lg:inline">1</kbd>
+              </button>
+              <Link href={`/admin/submissions?open=${current.id}`} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50">
+                <ExternalLink className="h-4 w-4 shrink-0" /><span className="flex-1">Price &amp; publish</span>
+              </Link>
+              {current.conversationId && (
+                <Link href={`/admin/inbox?c=${current.conversationId}`} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50">
+                  <MessageCircle className="h-4 w-4 shrink-0" /><span className="flex-1">Their chat</span>
+                </Link>
+              )}
+              <button onClick={() => void decide('REJECTED')} disabled={busy} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40">
+                <ThumbsDown className="h-4 w-4 shrink-0" /><span className="flex-1">Reject</span>
+                <kbd className="hidden text-[11px] text-slate-400 lg:inline">7</kbd>
+              </button>
+              <button onClick={back} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 lg:hidden">
+                <ArrowLeft className="h-4 w-4" /> Back
+              </button>
+              <button onClick={skip} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50">
+                <SkipForward className="h-4 w-4 shrink-0" /><span className="flex-1 text-left">Skip for now</span>
+                <kbd className="hidden text-[11px] text-slate-400 lg:inline">S</kbd>
+              </button>
+            </div>
+          </aside>
+        </div>
       )}
     </div>
   )

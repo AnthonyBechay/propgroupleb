@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { AuthenticatedRequest } from '../types/index.js';
 import { getChatAiSettings } from '../services/ai-settings.service.js';
 import { autoReplyEnabled } from '../services/auto-reply.service.js';
+import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The front of the pipeline: people, before there is a deal. Each column
@@ -82,6 +83,9 @@ async function loadPipeline(market: unknown) {
         OR: [
           { conversations: { some: { archivedAt: null } } },
           { source: { in: INBOUND_SOURCES as never }, createdAt: { gte: new Date(now - FRESH_MS) } },
+          // A ping that came due this month — set by the team, or by a website
+          // form from someone we already knew (website-intake.service.ts).
+          { nextContactAt: { gte: new Date(now - FRESH_MS), lte: new Date(now) } },
         ],
       },
       select: {
@@ -322,11 +326,43 @@ router.get(
   })
 );
 
-// GET /api/crm/pipeline/sort/count — the menu badge
+// Owner submissions waiting for someone to look. Admin only, like the
+// submissions screen itself: reviewing one means setting a price.
+const canReviewSubmissions = (req: Request) =>
+  ['ADMIN', 'SUPER_ADMIN'].includes(String((req as AuthenticatedRequest).user?.role ?? ''));
+const PENDING_SUBMISSIONS = { status: 'PENDING' as const };
+
+// GET /api/crm/pipeline/sort/submissions — owners offering a property, oldest first
+router.get(
+  '/sort/submissions',
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!canReviewSubmissions(req)) { sendSuccess(res, []); return; }
+    const rows = await prisma.propertySubmission.findMany({
+      where: PENDING_SUBMISSIONS,
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+      select: {
+        id: true, createdAt: true, source: true, conversationId: true, leadId: true,
+        sellerName: true, sellerPhone: true, sellerEmail: true, preferredContact: true,
+        title: true, description: true, extraDetails: true, unitKind: true, intent: true,
+        bedrooms: true, bathrooms: true, areaSqm: true, floor: true, price: true, currency: true, negotiable: true,
+        city: true, neighborhood: true, caza: true, locationUrl: true, images: true, wantsPhotoVisit: true,
+      },
+    });
+    sendSuccess(res, rows);
+  })
+);
+
+// GET /api/crm/pipeline/sort/count — the menu badge: people, plus owner
+// submissions for whoever can review them
 router.get(
   '/sort/count',
-  asyncHandler(async (_req: Request, res: Response) => {
-    sendSuccess(res, { count: (await loadPipeline(null)).filter(inSort).length });
+  asyncHandler(async (req: Request, res: Response) => {
+    const [rows, submissions] = await Promise.all([
+      loadPipeline(null),
+      canReviewSubmissions(req) ? prisma.propertySubmission.count({ where: PENDING_SUBMISSIONS }) : 0,
+    ]);
+    sendSuccess(res, { count: rows.filter(inSort).length + submissions });
   })
 );
 
@@ -425,6 +461,8 @@ router.post(
         },
       });
     }
+    // Whatever was decided, the website forms that brought them in are dealt with.
+    await markWebsiteItemsHandled(lead.id);
     await logAdminAction('PIPELINE_ACTION', 'lead', lead.id, { action: body.action, days: body.days, kind: body.kind }, req as AuthenticatedRequest);
     sendSuccess(res, { ok: true });
   })

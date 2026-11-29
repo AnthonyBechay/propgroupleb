@@ -20,7 +20,7 @@ import {
   ListFilter,
   ClipboardList,
   UserSearch,
-  X, Layers, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature,
+  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature,
 } from 'lucide-react'
 import { CITY_MAPS } from '@/lib/city-maps'
 import { useAuth } from '@/contexts/AuthContext'
@@ -69,11 +69,13 @@ const GROUPS: NavGroup[] = [
     id: 'clients',
     label: 'Clients',
     items: [
-      { name: 'WhatsApp', href: '/admin/inbox', icon: MessageCircle, badge: 'inbox' },
       // Sort first: it is where a day's backlog gets cleared, one person at a
       // time. The badge is how many people are waiting on a decision.
       { name: 'Sort', href: '/admin/crm/sort', icon: Layers, badge: 'sort' },
-      { name: 'Pipeline', href: '/admin/crm', icon: UserSearch, except: ['/admin/crm/sort'] },
+      { name: 'Today', href: '/admin/crm/today', icon: Sun },
+      // People before a deal are in Sort; this board is deals only.
+      { name: 'Deals', href: '/admin/crm', icon: UserSearch, except: ['/admin/crm/sort', '/admin/crm/today'] },
+      { name: 'WhatsApp', href: '/admin/inbox', icon: MessageCircle, badge: 'inbox' },
       { name: 'Clients', href: '/admin/clients', icon: Users },
       { name: 'Viewing agreements', href: '/admin/agreements', icon: FileSignature },
       { name: 'Inquiries', href: '/admin/inquiries', icon: MessageSquare, badge: 'inquiries' },

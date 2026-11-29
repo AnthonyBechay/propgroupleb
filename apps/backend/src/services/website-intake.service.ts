@@ -89,6 +89,18 @@ export async function upsertLeadFromWebsite(input: WebsiteEnquiry): Promise<void
         where: { id: leadId, subStatus: 'AWAITING_REPLY' },
         data: { subStatus: null },
       });
+      // A form from someone we already know only added a note, so nobody saw
+      // it: they stayed wherever they were on the board. A ping due now puts
+      // them in "To answer" (and so in Sort) with what they asked about. Off
+      // hold and un-snoozed, because they wrote after both.
+      await prisma.lead.update({
+        where: { id: leadId },
+        data: {
+          nextContactAt: new Date(),
+          nextContactNote: `Website ${input.kind}${about ? `: ${about}` : ''}`.slice(0, 300),
+          snoozedAt: null, quietAt: null, holdAt: null, holdKind: null, holdNote: null,
+        },
+      });
       await prisma.lead.updateMany({
         where: { id: leadId, status: { in: ['ARCHIVED', 'LOST'] } },
         data: { status: 'ACTIVE', subStatus: null, closedAt: null },

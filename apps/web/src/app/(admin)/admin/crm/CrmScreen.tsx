@@ -59,7 +59,7 @@ type View = 'today' | 'board' | 'list'
  * client directory (its own entry in the menu). Both share the same data, the
  * same client drawer and the same toolbar.
  */
-export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
+export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients'; initialView?: 'today' | 'board' }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
   const [leads, setLeads] = useState<Lead[]>([])
   // The pipeline is a list of deals, not of people — see DealBoard.
@@ -69,7 +69,7 @@ export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
   const [movingDeal, setMovingDeal] = useState<string | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState<View>(mode === 'clients' ? 'list' : 'board')
+  const [view, setView] = useState<View>(mode === 'clients' ? 'list' : initialView ?? 'board')
   const router = useRouter()
   const [market, setMarketState] = useState<'all' | LeadMarket>('all')
   // The market is the board's main switch — Lebanon and abroad are different
@@ -92,8 +92,8 @@ export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
     const q = new URLSearchParams(window.location.search)
     const s = q.get('status')
     if (mode === 'clients') setInitialShow(q.get('show') ?? (s === 'LOST' ? 'lost' : s === 'ARCHIVED' ? 'noise' : null))
-    // The Dashboard's client numbers link here with ?view=today.
-    if (mode === 'pipeline' && q.get('view') === 'today') setView('today')
+    // Old links (the Dashboard's client numbers) still say ?view=today.
+    if (mode === 'pipeline' && q.get('view') === 'today') router.replace('/admin/crm/today')
   }, [mode])
   // Conversations with something unread, for the badge on the Inbox tab.
   const [unreadChats, setUnreadChats] = useState(0)
@@ -354,11 +354,11 @@ export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
     () => deals.filter((d) => (market === 'all' || d.lead.market === market) && (typeFilter === 'all' || d.lead.type === typeFilter)),
     [deals, market, typeFilter]
   )
-  // People on the board per market — what the market buttons count there.
+  // Clients with a live deal per market — what the market buttons count on the
+  // deals board. People before a deal are counted in Sort, not here.
   // They used to count every open client, which never matched the cards.
   const boardCounts = useMemo(() => {
     const onBoard = new Map<string, string | undefined>()
-    for (const p of onBoardPeople) if (typeFilter === 'all' || p.type === typeFilter) onBoard.set(p.id, p.market)
     for (const d of deals) {
       if (!BOARD_DEAL_COLUMNS.some((c) => c.stages.includes(d.stage))) continue
       if (typeFilter === 'all' || d.lead.type === typeFilter) onBoard.set(d.lead.id, d.lead.market)
@@ -448,13 +448,15 @@ export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
         {mode === 'pipeline' && (
         // Scrolls sideways on a narrow phone rather than cutting "Board" off.
         <div className="flex gap-1 bg-slate-100 rounded-lg p-1 max-w-full overflow-x-auto [&>*]:shrink-0">
-          <button
-            onClick={() => setView('today')}
-            title="Today — what needs you now"
+          {/* Today and Deals are separate pages (each its own menu entry); these
+              are the way between them. */}
+          <Link
+            href="/admin/crm/today"
+            title="Today — what is booked and due"
             className={`min-h-10 px-2.5 rounded-md transition-all inline-flex items-center gap-1 text-sm font-medium ${view === 'today' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
           >
             <Sun className="h-4 w-4" /> Today
-          </button>
+          </Link>
           {/* Conversations have a page of their own; this is the way there. */}
           <Link
             href="/admin/inbox"
@@ -468,14 +470,14 @@ export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
               </span>
             )}
           </Link>
-          <button
-            onClick={() => setView('board')}
-            title="Pipeline board"
-            aria-label="Pipeline board"
+          <Link
+            href="/admin/crm"
+            title="Deals board"
+            aria-label="Deals board"
             className={`min-h-10 px-2.5 rounded-md transition-all inline-flex items-center gap-1 text-sm font-medium ${view === 'board' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
           >
-            <LayoutGrid className="h-4 w-4" /> <span className="sm:hidden">Board</span>
-          </button>
+            <LayoutGrid className="h-4 w-4" /> Deals
+          </Link>
         </div>
         )}
 
@@ -514,7 +516,7 @@ export function CrmScreen({ mode }: { mode: 'pipeline' | 'clients' }) {
           market={market} onOpen={setOpenId} toAnswer={toAnswer} onBoard={onBoardIds}
           onHold={boardClients.filter((p) => p.bucket === 'ON_HOLD')}
           quietCount={pipeline.filter((p) => p.bucket === 'QUIET' && (market === 'all' || p.market === market)).length}
-          onShowBoard={() => setView('board')}
+          onShowBoard={() => router.push('/admin/crm/sort')}
         />
       ) : loading ? (
         <div className="flex items-center justify-center py-20 text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>

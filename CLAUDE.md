@@ -377,6 +377,16 @@ pipeline; its ad account panel is Settings → Meta ads (`/admin/settings/ads`)
 and AI spend is Settings → AI usage. **Clients** (`/admin/clients`) is the
 directory. Plus a drawer per client.
 
+**Menu (since 2026-11-29): Sort · Today · Deals · WhatsApp · Clients.**
+`/admin/crm` is the **deals board only** (`DealBoard` has no People / Deals /
+Both switch; people before a deal are worked in Sort, and the board's toolbar
+links there). Deal columns keep the same names in every market filter
+("Viewing / meeting", "Viewed / met", Reserved always present); cards still
+say "Meeting booked" / "Viewing booked" for their own market. Today is its
+own page, `/admin/crm/today` (`?view=today` redirects there). The
+`/api/crm/pipeline` people buckets below are unchanged and still feed Sort,
+Today and the board's counts.
+
 **Sort** (`/admin/crm/sort`, `crm/SortView.tsx`, first in the menu with a
 badge) clears the people backlog one person at a time: the chat on the left,
 big decision buttons on the right (book, ping 3d/1w/1m, checking, not
@@ -386,6 +396,17 @@ no ping planned. It shares `loadPipeline()` with the board, so the two never
 disagree. A decision waits 5 s before it is posted (`/pipeline/:id/action`) so
 Undo needs no server reversal; the next decision, hiding the tab or leaving
 sends it at once. Reply and follow-up go through the inbox routes.
+Website forms feed Sort too: a new sender becomes an `INQUIRY` client (already
+"To answer"); **a client we already know who sends a form gets a ping due now**
+(`website-intake.service.ts`), and due pings from the last 30 days are in the
+pipeline query, so they land in Sort with what they asked about. Any decision,
+logged call or inbox reply runs `markWebsiteItemsHandled()`
+(`services/website-items.service.ts`): their NEW inquiries go IN_PROGRESS and
+unread contact messages are marked read, so those badges clear. An inbox reply
+also clears a ping that had come due. Sort's **Owners** tab (admins only,
+`GET /pipeline/sort/submissions`) walks PENDING owner submissions: start review
+(IN_REVIEW) or reject; pricing and publishing stay on `/admin/submissions`
+(`?open=<id>` expands one). The Sort badge counts both.
 
 **Active, not "open".** `utils/client-activity.ts` (`activeClientWhere`) is the
 one definition of a client in play: a live deal, a chat or logged contact in

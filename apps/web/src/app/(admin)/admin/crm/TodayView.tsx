@@ -140,7 +140,7 @@ export function TodayView({
       className="w-full min-h-11 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-800 inline-flex items-center gap-2 hover:bg-red-100"
     >
       <Zap className="h-4 w-4 shrink-0" />
-      <span className="flex-1"><strong>{toAnswer}</strong> {toAnswer === 1 ? 'client is' : 'clients are'} waiting for a person on the board — chats, lead forms and pings due.</span>
+      <span className="flex-1"><strong>{toAnswer}</strong> {toAnswer === 1 ? 'client is' : 'clients are'} waiting for a person: chats, lead forms and pings due. Sort them →</span>
       <ArrowRight className="h-4 w-4 shrink-0" />
     </button>
   )

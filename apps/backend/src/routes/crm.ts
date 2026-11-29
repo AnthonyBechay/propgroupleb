@@ -12,6 +12,7 @@ import { matchListingToLead, matchLeadToLead, SUPPLY_TYPES, DEMAND_TYPES, MATCH_
 import { deriveLeadStatus, needsNewOptions, rejectionInsights } from '../utils/lead-pipeline.js';
 import { reportLeadStage } from '../services/meta-conversions.service.js';
 import { normaliseCountry } from '../utils/market.js';
+import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 import { team, validAssignees } from '../services/assignment.service.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1492,6 +1493,7 @@ router.post(
       });
     });
 
+    await markWebsiteItemsHandled(lead.id);
     await logAdminAction('LOG_LEAD_CONTACT', 'lead', lead.id, { channel: data.channel }, authReq);
     sendSuccess(res, result, 'Contact logged');
   })

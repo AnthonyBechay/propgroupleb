@@ -10,6 +10,7 @@ import {
   type Deal, type OpportunityStage, type LeadMarket, BOARD_DEAL_COLUMNS, PEOPLE_GROUPS, BUCKET_TAG, type PipelineClient, dealColumnOf, stageLabel,
   dealCommission, dealAlert, isLiveDeal, TYPE_LABELS,
 } from './types'
+import Link from 'next/link'
 import { countryFlag } from '@/lib/market'
 import { AssigneePicker, Bubble, useTeam, type TeamMember } from './Assignees'
 import type { StartStage } from './BookViewingModal'
@@ -89,37 +90,24 @@ export function DealBoard({
   // horizontal scroller is a kanban on paper and a swipe-hunt in practice: on a
   // 390px screen you can see one and a half of them and you cannot tell where
   // the pipeline is without scrolling the whole way across.
-  const [mobileColumn, setMobileColumn] = useState<string>(PEOPLE_GROUPS[0].key)
+  const [mobileColumn, setMobileColumn] = useState<string>(BOARD_DEAL_COLUMNS[0].key)
   const team = useTeam()
   // Whose clients to show. Everyone by default: three people in one room need
   // to see the whole board; this is for "what is on my plate" at a glance.
   const [who, setWho] = useState<string>('all')
   const mine = (ids?: string[]) => who === 'all' || (who === 'none' ? !(ids?.length) : Boolean(ids?.includes(who)))
-  // Desktop: which half of the board is on screen. All ten columns side by
-  // side is over 2,600px — on any normal monitor that meant scrolling sideways
-  // all day, with the scrollbar sitting below the longest column. One half at
-  // a time fits the screen with nothing to scroll; "Both" is still there for a
-  // wide monitor and for dragging a person onto a deal stage.
-  const [side, setSideState] = useState<'people' | 'deals' | 'both'>('people')
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem('crm-board-side')
-      if (saved === 'people' || saved === 'deals' || saved === 'both') setSideState(saved)
-      // A wide screen holds the whole board; a laptop gets one half at a time.
-      else if (window.innerWidth >= 1500) setSideState('both')
-    } catch { /* private window: the default is fine */ }
-  }, [])
-  const setSide = (next: 'people' | 'deals' | 'both') => {
-    setSideState(next)
-    try { window.localStorage.setItem('crm-board-side', next) } catch { /* not remembered, still works */ }
-  }
+  // People live in Sort (/admin/crm/sort) now: this board is deals only, one
+  // card per property. The People / Deals / Both switch made one screen do two
+  // jobs, and the team never knew which half they were meant to keep up to date.
+  const side = 'deals' as 'people' | 'deals' | 'both'
   const fit = side !== 'both'
   // One market at a time: its own words, and only the stages it uses. "Reserved
   // / paying" is a payment plan abroad; a sale in Lebanon closes, so that
   // column is left out there unless something is actually in it.
+  // The same columns with the same names whichever market is picked. They used
+  // to be renamed per market ("Viewing booked" / "Meeting booked") and Lebanon
+  // lost a column, so the board looked like a different pipeline on each filter.
   const dealCols = BOARD_DEAL_COLUMNS
-    .filter((col) => !(market === 'LEBANON' && col.key === 'RESERVED' && !deals.some((d) => d.stage === 'RESERVED')))
-    .map((col) => (market === 'all' || (col.key !== 'VIEWING_BOOKED' && col.key !== 'VIEWED') ? col : { ...col, label: stageLabel(col.stage, market) }))
 
   // Arriving from the Inbox: open the column they are in and bring the card into view.
   useEffect(() => {
@@ -189,26 +177,8 @@ export function DealBoard({
       {/* One row for everything about the board: which half, whose clients,
           what is wrong, the totals. It used to be three rows stacked. */}
       <div className="flex gap-2 flex-wrap items-center bg-white border border-slate-200 rounded-xl p-1.5">
-        <div className="max-lg:hidden inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Which part of the board">
-          {([
-            ['people', 'People', visibleClients.length],
-            ['deals', 'Deals', filtered.length],
-            ['both', 'Both', null],
-          ] as const).map(([key, label, n]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={side === key}
-              onClick={() => setSide(key)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-sm font-medium transition-colors ${
-                side === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {label}
-              {n !== null && <span className={side === key ? 'text-white/70' : 'text-slate-400'}>{n}</span>}
-            </button>
-          ))}
-        </div>
+        {/* Where the people went: Sort for decisions, Today for what is booked. */}
+        <PeopleLinks clients={visibleClients} />
         <button
           onClick={() => setOnlyAlerts((v) => !v)}
           disabled={alertCount === 0}
@@ -300,13 +270,11 @@ export function DealBoard({
       {/* Phone: pick a column, then read it full width. The chips double as the
           pipeline summary you'd otherwise have to scroll sideways to get. */}
       <div className="lg:hidden pg-scroll-x -mx-1 flex gap-1.5 px-1 pb-1">
-        {([['People', PEOPLE_GROUPS], ['Deals', dealCols]] as const).map(([group, cols]) => (
+        {([['Deals', dealCols]] as const).map(([group, cols]) => (
           <span key={group} className="contents">
             <span className="self-center shrink-0 px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{group}</span>
             {cols.map((col) => {
-              const count = 'stages' in col
-                ? filtered.filter((d) => dealColumnOf(d) === col.key).length
-                : visibleClients.filter((c) => col.buckets.includes(c.bucket)).length
+              const count = filtered.filter((d) => dealColumnOf(d) === col.key).length
               const active = mobileColumn === col.key
               return (
                 <button
@@ -1030,6 +998,33 @@ function CommissionInput({
       <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={commit} className="text-emerald-600">
         <Check className="h-3 w-3" />
       </button>
+    </div>
+  )
+}
+
+/**
+ * People before a deal are not on this board any more. One line says how many
+ * are waiting and where to find them, so nobody thinks they vanished.
+ */
+function PeopleLinks({ clients }: { clients: PipelineClient[] }) {
+  const toAnswer = clients.filter((c) => c.bucket === 'TO_ANSWER').length
+  const held = clients.filter((c) => c.bucket === 'ON_HOLD').length
+  const later = clients.filter((c) => c.bucket === 'PING_LATER').length
+  return (
+    <div className="inline-flex flex-wrap items-center gap-1 text-sm">
+      <Link href="/admin/crm/sort" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 font-medium text-white hover:bg-slate-800">
+        Sort people {toAnswer > 0 && <span className="text-white/70">{toAnswer} to answer</span>}
+      </Link>
+      {held > 0 && (
+        <Link href="/admin/clients?show=hold" className="inline-flex h-9 items-center rounded-lg border border-slate-200 px-3 text-slate-600 hover:bg-slate-50">
+          On hold <span className="ml-1 text-slate-400">{held}</span>
+        </Link>
+      )}
+      {later > 0 && (
+        <span className="inline-flex h-9 items-center px-2 text-slate-500" title="Snoozed: each comes back to Sort on the day you picked">
+          {later} pinging later
+        </span>
+      )}
     </div>
   )
 }

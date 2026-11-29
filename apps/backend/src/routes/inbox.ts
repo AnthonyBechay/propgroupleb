@@ -16,6 +16,7 @@ import { cardCaption, cardsByRef, searchCatalogue, type Market } from '../servic
 import { AppError } from '../utils/errors.js';
 import { recordListingsShared } from '../services/deal-sync.service.js';
 import { normaliseMarket } from '../utils/market.js';
+import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 import { claimIfUnassigned } from '../services/assignment.service.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -337,6 +338,15 @@ router.post(
     // Whoever answers a client nobody had picked up is now looking after them.
     const thread = await prisma.conversation.findUnique({ where: { id: req.params.id }, select: { leadId: true } });
     await claimIfUnassigned(thread?.leadId, (req as AuthenticatedRequest).user?.id);
+    if (thread?.leadId) {
+      await markWebsiteItemsHandled(thread.leadId);
+      // Answering them honours a ping that had come due; left set, it kept
+      // them in "To answer" after the reply.
+      await prisma.lead.updateMany({
+        where: { id: thread.leadId, nextContactAt: { lte: new Date() } },
+        data: { nextContactAt: null, nextContactNote: null },
+      });
+    }
     await logAdminAction('INBOX_REPLY', 'Conversation', req.params.id, {}, req as AuthenticatedRequest);
     sendSuccess(res, null);
   })
