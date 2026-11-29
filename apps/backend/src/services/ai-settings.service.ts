@@ -123,6 +123,11 @@ export interface ChatAiSettings {
   /** Anything else it should keep in mind, in the office's own words. */
   guidance: string;
   followUp: FollowUpSettings;
+  /**
+   * Who a serious, ready-to-buy client is sent to: put on the card and pushed
+   * to their phones (flag_ready_client). Empty = the whole team.
+   */
+  closers: string[];
 }
 
 export function defaultChatAiSettings(): ChatAiSettings {
@@ -139,6 +144,7 @@ export function defaultChatAiSettings(): ChatAiSettings {
     office: { name: 'PropGroup', address: 'Fanar, Lebanon', mapsUrl: '', phone: '' },
     knowledge: [],
     guidance: '',
+    closers: [],
     followUp: {
       enabled: false,
       afterDays: 7,
@@ -191,6 +197,7 @@ export async function getChatAiSettings(): Promise<ChatAiSettings> {
           }))
       : [],
     guidance: typeof saved.guidance === 'string' ? saved.guidance : '',
+    closers: Array.isArray(saved.closers) ? saved.closers.filter((id): id is string => typeof id === 'string') : [],
     followUp: {
       enabled: typeof followUp.enabled === 'boolean' ? followUp.enabled : d.followUp.enabled,
       afterDays: oneOf(followUp.afterDays, [3, 5, 7, 14] as const, d.followUp.afterDays),

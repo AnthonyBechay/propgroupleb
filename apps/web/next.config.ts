@@ -12,13 +12,6 @@ function apiHostname(): string {
   }
 }
 
-// When NEXT_PUBLIC_IMAGE_CDN=cloudflare, hand all resizing to Cloudflare's edge
-// (Image Transformations) via a custom loader instead of transcoding on the
-// Next.js server. This is the single biggest image-latency win on a self-hosted
-// box — see src/lib/cf-image-loader.ts. Default (unset) keeps the built-in
-// optimizer with the remotePatterns + long cache TTL below.
-const useCloudflareLoader = process.env.NEXT_PUBLIC_IMAGE_CDN === 'cloudflare'
-
 // Cap the largest requested variant at 2048 — our stored sources are capped
 // there, so asking for 3840 (the Next default) just wastes a transcode/upscale.
 const IMAGE_SIZES = {
@@ -26,13 +19,12 @@ const IMAGE_SIZES = {
   imageSizes: [64, 128, 256, 384],
 }
 
-const imageConfig: NextConfig['images'] = useCloudflareLoader
-  ? {
-      loader: 'custom',
-      loaderFile: './src/lib/cf-image-loader.ts',
-      ...IMAGE_SIZES,
-    }
-  : {
+// Images are resized by Next's built-in optimizer on this server (the same as
+// propgrp.com), cached for 30 days per size. Cloudflare Image Transformations
+// used to do it (a custom loader on /cdn-cgi/image/), until the free plan's
+// 5,000 transformations a month ran out and every photo answered 429. Removed
+// on purpose: uploads are already downscaled before they are stored.
+const imageConfig: NextConfig['images'] = {
       remotePatterns: [
         // Backend image proxy (used when NEXT_PUBLIC_R2_PUBLIC_URL is unset).
         { protocol: 'https', hostname: apiHostname() },
@@ -48,7 +40,7 @@ const imageConfig: NextConfig['images'] = useCloudflareLoader
       // a new URL — long TTL never serves stale bytes, and it stops the origin
       // from re-transcoding the same variant every 60s (the Next default).
       minimumCacheTTL: 60 * 60 * 24 * 30,
-    }
+}
 
 const nextConfig: NextConfig = {
   images: imageConfig,

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, Check, X, ArrowUp, ArrowDown, Plus, AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { PageHeader } from '@/components/admin/ui/layout'
+import { useTeam } from '../../crm/Assignees'
 
 /**
  * How the chat assistant behaves on WhatsApp and Instagram.
@@ -38,6 +39,8 @@ interface Settings {
   knowledge: Knowledge[]
   guidance: string
   followUp: FollowUp
+  /** Who serious, ready-to-buy clients are sent to. Empty = everyone. */
+  closers?: string[]
 }
 
 interface FollowUp {
@@ -346,6 +349,8 @@ export default function AiSettingsPage() {
         />
       </section>
 
+      <Closers value={settings.closers ?? []} onChange={(closers) => update({ closers })} />
+
       <section className="bg-white border border-slate-200 rounded-xl p-4">
         <h2 className="text-sm font-semibold text-slate-900">Priority projects</h2>
         <p className="text-sm text-slate-600 mt-1">
@@ -600,5 +605,37 @@ export default function AiSettingsPage() {
         {error && <span className="text-sm text-red-700">{error}</span>}
       </div>
     </div>
+  )
+}
+
+/** Who gets the serious clients: flagged on the board, put on the card, pushed to their phone. */
+function Closers({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
+  const team = useTeam()
+  if (team.length === 0) return null
+  return (
+    <section className="bg-white border border-slate-200 rounded-xl p-4">
+      <fieldset>
+        <legend className="text-sm font-semibold text-slate-900">Serious clients go to</legend>
+        <p className="text-xs text-slate-600 mb-3">
+          When a polite client gives their name and shows they mean to buy (asks how to reserve, about the contract,
+          a specific unit, a call or a visit), the assistant flags them red on the board as &ldquo;Ready to close&rdquo;, puts
+          these people on the card and sends them a notification. It keeps answering until one of you writes.
+          Nobody ticked: the whole team is notified.
+        </p>
+        <div className="space-y-2">
+          {team.map((m) => (
+            <label key={m.id} className="flex items-center gap-3 cursor-pointer min-h-11">
+              <input
+                type="checkbox"
+                checked={value.includes(m.id)}
+                onChange={(e) => onChange(e.target.checked ? [...value, m.id] : value.filter((id) => id !== m.id))}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              <span className="text-sm text-slate-900">{m.name}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </section>
   )
 }

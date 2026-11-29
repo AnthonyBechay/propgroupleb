@@ -68,7 +68,7 @@ export const PAUSED_BY_TEAM = 'Paused by the team';
 const NOT_SWITCHED_OFF = { OR: [{ aiPausedReason: null }, { aiPausedReason: { not: PAUSED_BY_TEAM } }] };
 /** Tools whose result the model does not need to see before it can finish. */
 const FINISHING_TOOLS = new Set([
-  'send_listings', 'save_client_requirements', 'save_property_offer', 'save_voice_transcripts', 'update_conversation_summary', 'hand_off_to_team',
+  'send_listings', 'save_client_requirements', 'save_property_offer', 'save_voice_transcripts', 'update_conversation_summary', 'hand_off_to_team', 'flag_ready_client',
 ]);
 /** How many times a failed reply has been retried, per thread, and the waits between. */
 const retries = new Map<string, number>();
@@ -396,6 +396,16 @@ const TOOLS: ChatTool[] = [
     parameters: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
   },
   {
+    name: 'flag_ready_client',
+    description:
+      'Tell the owner this is a serious, pleasant client worth closing personally. Call it once, the moment ALL of these hold: they have given their name; they are polite and engaged, answering your questions in real sentences; and they show real buying intent: they ask about reserving or paying a deposit, the contract or the buying steps, whether a specific unit is still available, or a call or visit; or they say they have decided, or give a clear budget and when they want to buy. Never for one-word replies, a single price question, rude or pushy clients, brokers, or people only selling or renting out. Keep replying to them normally, and do not mention it to them.',
+    parameters: {
+      type: 'object',
+      properties: { reason: { type: 'string', description: 'One line in English for the owner: who they are, what they want, and what makes them serious, e.g. "Randa, studio at Phirosmani around $40k, asked how to reserve".' } },
+      required: ['reason'],
+    },
+  },
+  {
     name: 'hand_off_to_team',
     description:
       'Pass the conversation to a person. Use when the client asks for one, is upset, wants to negotiate or book a viewing, or asks something you cannot answer. Still write a short reply telling them a colleague will message them.',
@@ -626,7 +636,7 @@ const NOTE_WORDS = new RegExp(
     "^\\s*(status|update|updated|summary|internal)\\b\\s*[:\\-–]",
     "\\b(looking to|budget up to|bedrooms from|asking for|property type|already on file|budget on file)\\s*:",
     "\\bcrm\\b",
-    "\\b(save_client_requirements|update_conversation_summary|hand_off_to_team|search_listings|get_property_details|send_listings)\\b",
+    "\\b(save_client_requirements|update_conversation_summary|hand_off_to_team|flag_ready_client|search_listings|get_property_details|send_listings)\\b",
     "\\[not from the client\\]",
     "\\b(el|l) client\\b",
     "العميل|الزبون",
@@ -640,7 +650,7 @@ const AD_GREETING = /can i get more info(?:rmation)? on this|i'?d like info on|�
 /** A client saying they buy to invest, in the languages they write to us in. */
 const INVEST_WORDS = /invest|rental|rent (?:it )?out|income|\broi\b|yield|return|profit|resale|resell|placement|rentab|استثمار|استثمر|مستثمر|ايجار|إيجار|تأجير|مردود|عائد|ربح|esti?thmar|tejir|ijar|yatırım|\bkira\b|investis/i;
 
-const TOOL_TEXT = /(?:print\(\s*)?(?:default_api\.)?\b(save_client_requirements|update_conversation_summary|hand_off_to_team|search_listings|get_property_details|send_listings|save_property_offer|save_voice_transcripts)\s*\(/;
+const TOOL_TEXT = /(?:print\(\s*)?(?:default_api\.)?\b(save_client_requirements|update_conversation_summary|hand_off_to_team|flag_ready_client|search_listings|get_property_details|send_listings|save_property_offer|save_voice_transcripts)\s*\(/;
 
 /**
  * The model sometimes types a tool call out as text instead of making it:
@@ -745,6 +755,7 @@ Hard rules:
 - Only state facts about a property that search_listings or get_property_details returned, that the office's answers below give, or that a colleague has already told this client. Never invent or estimate a price, availability, yield, payment plan, delivery date, distance (to the sea or anything else: only distanceToSea from get_property_details) or legal detail — if it is not there, say a colleague will confirm it.
 - Never mention owners, sellers, developers' terms, commission, fees, discounts or anything about how PropGroup is paid. If asked, say a colleague will go through the details.
 - Never negotiate, never confirm a viewing time, never ask for ID or payment details.
+- A serious, pleasant buyer (name given, engaged, asking how to reserve, about the contract, a specific unit's availability, a call or a visit, or with a clear budget and timing) is someone the owner wants to close personally: call flag_ready_client once, and keep helping them as usual.
 - Hand off only when it is really needed: the client asks for a person, is upset, wants to negotiate or to book a viewing, or asks something that is neither in the search results nor on the property's page. Then call hand_off_to_team and tell them a member of the team will message them shortly.
 
 ${context}`;
@@ -843,6 +854,14 @@ async function run(conversationId: string, trigger: 'message' | 'sweep' | 'manua
 /** "ok", "thanks", "merci", "shukran", 👍 — a conversation ending, not a question. */
 const ACKNOWLEDGEMENT = /^\s*(ok(ay)?|k|thanks?( you)?|thank u|thx|merci( beaucoup)?|shukran|tslam|yslamo|ysalmo|great|perfect|noted|ok tmm|tmm|tamam|habibi|7abibi|👍|🙏|❤️|شكرا|شكراً|تسلم|يسلمو|اوكي|تمام|حبيبي|حبيب القلب)[\s!.]*$/i;
 
+/** Words that only close a conversation: "For sure, thank you so much", "Thank you for your time". */
+const CLOSING_WORDS = new Set('ok okay k sure for thank thanks thx you u so much very a lot your time help all great perfect noted cool nice merci beaucoup shukran tslam yslamo ysalmo tmm tamam habibi 7abibi and too again have good day night'.split(' '));
+export function isClosingMessage(text: string): boolean {
+  if (ACKNOWLEDGEMENT.test(text)) return true;
+  const words = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= 10 && words.every((w) => CLOSING_WORDS.has(w)) && words.some((w) => /^(thanks?|thx|merci|shukran|ok|okay)$/.test(w));
+}
+
 async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'manual' | 'retry'): Promise<AutoReplyOutcome> {
   const manual = trigger === 'manual';
   // Everything worth knowing about this reply, logged as one line with its outcome.
@@ -929,6 +948,16 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // later reads as a bot. Only something that needs an answer is picked up.
   if (trigger === 'sweep' && unansweredMessages.every((m) => m.type === 'text' && m.body.split(/\n|\s\/\s/).every((line) => ACKNOWLEDGEMENT.test(line)))) {
     return skip('Only a thank-you or an "ok" is waiting, which needs no reply.');
+  }
+  // "Thank you" → "You're welcome" → "Thank you so much" → another "You're
+  // welcome" is a bot that cannot let go. One goodbye is enough: a closing
+  // message that follows our answer to an earlier one is left alone.
+  if (trigger === 'message' && unansweredMessages.every((m) => m.type === 'text' && isClosingMessage(m.body))) {
+    const before = recent.filter((m) => m.direction === 'IN' && !unansweredIds.has(m.id));
+    const previous = before[0];
+    if (previous && previous.type === 'text' && isClosingMessage(previous.body)) {
+      return skip('Another thank-you after we already said goodbye, which needs no reply.');
+    }
   }
   const newestArrival = () =>
     // A deleted message or a reaction is not something to answer, and must not
@@ -1197,6 +1226,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   let handoffReason = '';
   let toSend: string[] = [];
   let handoff = false;
+  let readyReason = '';
   let reply = '';
 
   // A greeting or a one-liner ("hi", "kifak", "thanks") does not need the
@@ -1356,6 +1386,9 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       } else if (call.name === 'update_conversation_summary') {
         const summary = typeof args.summary === 'string' ? args.summary.trim().slice(0, 1200) : '';
         if (summary) await prisma.conversation.update({ where: { id: conversationId }, data: { summary } });
+      } else if (call.name === 'flag_ready_client') {
+        toolLog.push('ready');
+        readyReason = typeof args.reason === 'string' ? args.reason.trim().slice(0, 300) : '';
       } else if (call.name === 'hand_off_to_team') {
         toolLog.push('handoff');
         handoff = true;
@@ -1529,6 +1562,17 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       data: { aiPaused: false, aiPausedReason: null, aiPausedAt: null },
     });
   }
+  // A serious client: put them in front of whoever closes, once.
+  if (readyReason) {
+    const clientSaid = recent.filter((m) => m.direction === 'IN' && (m.body?.trim() || m.type === 'audio')).length;
+    if (clientSaid >= 2) {
+      if (!leadId) leadId = (await linkConversationToLead(conversationId, {}))?.id ?? null;
+      trace.ready = (await flagReadyClient(conversationId, leadId, readyReason, lead?.name || fullName || conversation.displayName)) ? readyReason : 'already flagged';
+    } else {
+      trace.ready = 'too early';
+    }
+  }
+
   Object.assign(trace, {
     waitedS: Math.round((Date.now() - waitingSince) / 1000),
     listings: cards.map((c) => c.ref).join(' ') || undefined,
@@ -1554,6 +1598,43 @@ function nameWasGiven(name: string, said: string[]): boolean {
  * Keep one open suggestion per thread, merged as the conversation goes on, so
  * the team sees the client's current picture rather than a pile of fragments.
  */
+/**
+ * "Serious and nice — send them to me so I can close." Flags the client on the
+ * board, puts the closers on the card, and pushes to their phones. Once per
+ * client: a flag already there (from the assistant or a person) is left alone.
+ * The assistant keeps answering; when the closer writes, it steps aside as usual.
+ */
+async function flagReadyClient(conversationId: string, leadId: string | null, reason: string, name: string | null | undefined): Promise<boolean> {
+  const { closers } = await getChatAiSettings();
+  const { validAssignees } = await import('./assignment.service.js');
+  const to = await validAssignees(closers);
+  if (leadId) {
+    const current = await prisma.lead.findUnique({ where: { id: leadId }, select: { flaggedAt: true, assignees: true } });
+    if (!current || current.flaggedAt) return false;
+    await prisma.lead.update({
+      where: { id: leadId },
+      data: {
+        flaggedAt: new Date(),
+        flagNote: `Ready to close: ${reason}`.slice(0, 500),
+        flaggedBy: 'Assistant',
+        assignees: Array.from(new Set([...current.assignees, ...to])),
+      },
+    });
+  }
+  logger.info('Auto-reply: ready client flagged', { conversationId, leadId, reason });
+  const { notifyTeam } = await import('./push.service.js');
+  const message = {
+    title: `Ready to close: ${name || 'a client'}`,
+    body: reason,
+    url: `/admin/inbox?c=${conversationId}`,
+    tag: `ready-${conversationId}`,
+    kind: 'needs_you' as const,
+  };
+  if (to.length) await Promise.all(to.map((userId) => notifyTeam(message, { userId })));
+  else await notifyTeam(message);
+  return true;
+}
+
 async function saveSuggestion(conversationId: string, leadId: string | null, args: Record<string, any>): Promise<void> {
   const patch: Record<string, unknown> = {};
   if (['BUYER', 'RENTER', 'SELLER', 'LANDLORD'].includes(args.intent)) patch.intent = args.intent;

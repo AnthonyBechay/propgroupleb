@@ -7,6 +7,7 @@ import type { AuthenticatedRequest } from '../types/index.js';
 import { chatAiEnabled } from '../config/chat-ai.js';
 import { aiBudget } from '../utils/ai-budget.js';
 import { getChatAiSettings, saveChatAiSettings } from '../services/ai-settings.service.js';
+import { validAssignees } from '../services/assignment.service.js';
 import { cardsByRef, formatPrice, searchCatalogue } from '../services/catalogue.service.js';
 import { canSendOn } from '../services/messaging-send.service.js';
 import { instagramTokenStatus } from '../services/instagram-token.service.js';
@@ -83,6 +84,7 @@ const settingsSchema = z.object({
     .max(40)
     .default([]),
   guidance: z.string().trim().max(3000).default(''),
+  closers: z.array(z.string().max(60)).max(10).optional(),
   followUp: z
     .object({
       enabled: z.boolean().default(false),
@@ -119,6 +121,7 @@ router.put(
       ...data,
       preferred,
       followUp: data.followUp ?? before.followUp,
+      closers: data.closers ? await validAssignees(data.closers) : before.closers,
       switchedOnAt: switchedOn ? new Date().toISOString() : before.switchedOnAt,
     };
     await saveChatAiSettings(settings, authReq.user?.id);
