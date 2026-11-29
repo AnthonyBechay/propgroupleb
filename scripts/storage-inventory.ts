@@ -373,8 +373,16 @@ async function main() {
       log(`  ${db.name}: skipped (no connection string)`);
       continue;
     }
-    refs.push(...(await scanDatabase(db)));
-    scanned.push(db.name);
+    try {
+      refs.push(...(await scanDatabase(db)));
+      scanned.push(db.name);
+    } catch (err: any) {
+      // The Georgia database belongs to another Coolify app and may not be
+      // reachable from this container's network. Report it and carry on:
+      // the buckets and the back-office database are most of the answer.
+      if (db.name === 'propgroupleb') throw err;
+      log(`  ${db.name}: could not scan (${err?.message?.split('\n').slice(-1)[0] ?? err}) — skipped`);
+    }
   }
 
   log(`Resolving ${refs.length} references`);
