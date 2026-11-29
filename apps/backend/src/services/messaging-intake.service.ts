@@ -1,6 +1,6 @@
 import { prisma } from '@propgroup/db';
 import { logger } from '../utils/logger.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { processImageBuffer, uploadFileAtKey } from './upload.service.js';
 import { recordAdEnquiry } from './deal-sync.service.js';
 import { describeAd } from './meta-ads.service.js';
@@ -393,15 +393,21 @@ const EXT_BY_MIME: Record<string, string> = {
  * Where a chat attachment lives in the bucket — one folder per person, one per
  * month inside it, and a name that says what the file is without opening it:
  *
- *   chats/whatsapp/96171952211/2026-10/20261013-142507-in-image-3f9a1c2e.jpg
- *   chats/instagram/<user id>/2026-10/20261013-150211-out-audio-8b0d44aa.ogg
+ *   chats/whatsapp/p-1c9e4b2a7f03/2026-10/20261013-142507-in-image-3f9a1c2e.jpg
+ *   chats/instagram/p-8d21f0c4b6e9/2026-10/20261013-150211-out-audio-8b0d44aa.ogg
+ *
+ * The person folder is a short hash of their phone number / platform id, not
+ * the number itself: keys show up in logs, exports and the bucket browser, and
+ * a phone number there is personal data. Same person, same folder. Files saved
+ * before this change still sit under the raw number.
  */
 function mediaKey(
   at: { channel: Channel; externalId: string; direction: 'IN' | 'OUT'; type: string; sentAt: Date },
   ext: string
 ): string {
   const stamp = at.sentAt.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  const person = at.externalId.replace(/[^A-Za-z0-9]/g, '') || 'unknown';
+  const id = at.externalId.replace(/[^A-Za-z0-9]/g, '');
+  const person = id ? `p-${createHash('sha256').update(id).digest('hex').slice(0, 12)}` : 'unknown';
   const kind = at.type.replace(/[^a-z]/gi, '').toLowerCase() || 'file';
   return [
     'chats',

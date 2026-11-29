@@ -80,6 +80,11 @@ services:
       # instead of a backend proxy URL. Also used as fallback by NEXT_PUBLIC_R2_PUBLIC_URL
       # in the web build if that var is not set explicitly.
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      # R2_PRIVATE_BUCKET_NAME — optional bucket with NO public domain for chat
+      # media (chats/…), read only through /api/files by signed-in staff. Unset:
+      # chat media stays in R2_BUCKET_NAME (still staff-only through the proxy).
+      # The R2 token above must be allowed to read and write it.
+      R2_PRIVATE_BUCKET_NAME: ${R2_PRIVATE_BUCKET_NAME:-}
       # API_URL — public URL of this backend (e.g. https://api.propgrp.com).
       # Used by upload.service.ts as the base for /api/files/* proxy URLs that
       # are stored in the database for uploaded files.

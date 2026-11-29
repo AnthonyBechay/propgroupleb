@@ -45,7 +45,7 @@
 - **Database**: PostgreSQL + Prisma ORM
 - **UI**: Tailwind CSS v4 + shadcn/ui. Component library is **local** to `apps/web` — there is no `@propgroup/ui` package (deleted).
 - **Auth**: JWT in httpOnly cookies. Stateless — **no session store, no express-session**.
-- **Storage**: Cloudflare R2, proxied through `/api/files/*` on the backend.
+- **Storage**: Cloudflare R2: public bucket on `assets.propgrouplb.com`, optional private bucket for chat media, `/api/files/*` proxy on the backend. See *Upload pipeline*.
 - **Email**: Resend (optional — feature-gated on `RESEND_API_KEY`).
 - **AI**: Anthropic SDK for property search conversation (feature-gated on `ANTHROPIC_API_KEY`).
 - **Focus**: one back office, two public websites. See **Markets** below.
@@ -667,7 +667,12 @@ The app was cleaned up from a round of broken `unstable_cache` usage. The rules 
 - **Validation**: Zod schemas live in `schemas/index.ts`. Add new schemas there; use `.parse(req.body)`.
 - **Env validation**: `utils/validate-env.ts` runs on boot. Required vars (`DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL`) throw in production if missing. Recommended groups (R2, Google OAuth, Resend, Anthropic) warn only. When adding a new feature, wire its env vars into `RECOMMENDED_GROUPS`.
 - **Admin audit**: any admin mutation must call `logAdminAction(action, targetType, targetId, metadata, req)` from `middleware/auth.ts`. This populates `AdminAuditLog` for compliance.
-- **Upload pipeline**: `services/upload.service.ts` writes to R2 and returns a proxied URL (`${apiBase}/api/files/<key>`). `getFileBaseUrl()` throws in production if no base URL is configured — don't silently fall back to `localhost:3001` in prod.
+- **Upload pipeline**: `services/upload.service.ts` writes to R2. Layout and rules (see `STORAGE-MIGRATION.md` at the workspace root):
+  - Property media goes in **one folder per property**, named after its reference code: `properties/<PG-ref>_<slug>/{photos,unit-photos,videos,documents/<type>}/…`. Upload routes resolve the property with `resolveMediaOwner()` (`utils/media-layout.ts`) from the id/slug the form sends. Never key a folder on the slug or title alone: they change.
+  - An upload on a property that isn't saved yet goes to `properties/_staging/<yyyy-mm>/…`; `adoptPropertyMedia()` copies it into the property's folder after the save (`middleware/adopt-media.ts` on building/unit writes, plus explicit calls in building create and submission approve). Approval also adopts owner photos from `chats/` / `submissions/`, because **a public listing must never point at chat media**.
+  - Site chrome: `site/propgrouplb/{branding,general,users}/…`. Submissions: `submissions/<yyyy-mm>/…`. Chat media: `chats/<channel>/p-<hash>/<yyyy-mm>/…` (a hash, never the phone number).
+  - Stored URLs: public files get the CDN URL (`urlForKey()` → `https://assets.propgrouplb.com/<key>`, needs `R2_PUBLIC_URL`); chat media gets the proxy URL. `proxyBaseUrl()` throws in production if nothing is configured — don't fall back to `localhost:3001`.
+  - **`chats/` is staff-only** (`isPrivateKey`): `/api/files` answers 404 without a staff login and never lets it be cached publicly, and `normalizeFileUrl` on the web never rewrites it to the CDN. With `R2_PRIVATE_BUCKET_NAME` set it is written to that bucket (no public domain); reads try it, then the public bucket.
 
 ---
 

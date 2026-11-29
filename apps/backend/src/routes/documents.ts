@@ -106,7 +106,7 @@ router.post(
     // Verify building exists
     const building = await prisma.building.findUnique({
       where: { id: buildingId },
-      select: { id: true, title: true, slug: true },
+      select: { id: true, ref: true, title: true, slug: true },
     });
 
     if (!building) {
@@ -118,11 +118,11 @@ router.post(
     const validTypes = ['FLOOR_PLAN', 'BROCHURE', 'CONTRACT', 'LEGAL_DOCUMENT', 'CERTIFICATE', 'OTHER'];
     const docType = validTypes.includes(type) ? type : 'OTHER';
 
-    // Upload file to R2 with organized path: buildings/{slug}/documents/{type}/{file}
+    // Upload file to R2: properties/<PG-ref>_<slug>/documents/<type>/<file>
     let uploaded;
     try {
       uploaded = await uploadFile(file.buffer, file.originalname, file.mimetype, 'documents', {
-        propertySlug: building.slug || building.title,
+        owner: building,
         documentType: docType,
         customName: title,
       });
@@ -225,7 +225,7 @@ router.put(
     const existing = await prisma.propertyDocument.findUnique({
       where: { id: req.params.id },
       include: {
-        building: { select: { id: true, title: true, slug: true } },
+        building: { select: { id: true, ref: true, title: true, slug: true } },
       },
     });
 
@@ -259,7 +259,7 @@ router.put(
           newFile.mimetype,
           'documents',
           {
-            propertySlug: existing.building.slug || existing.building.title,
+            owner: existing.building,
             documentType: (normalizedType || existing.type) as string,
             customName: (title || existing.title) as string,
           }

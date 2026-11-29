@@ -86,6 +86,13 @@ export function normalizeFileUrl(url: string): string {
   const directR2Match = working.match(/^https:\/\/pub-[a-f0-9]+\.r2\.dev\/(.+)$/);
   const proxyMatch = working.match(/^(?:https?:\/\/[^/]+)?\/api\/files\/(.+)$/);
 
+  // Chat attachments are staff-only: the backend proxy checks the login and
+  // the CDN does not hold them (or must not serve them). Always the API host,
+  // never the CDN. See isPrivateKey in the backend's upload.service.ts.
+  if (proxyMatch && proxyMatch[1].startsWith('chats/')) {
+    return `${normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL)}/api/files/${proxyMatch[1]}`;
+  }
+
   if (r2Public) {
     // Mode A: rewrite proxy / legacy-R2 URLs to the custom CDN domain.
     if (proxyMatch) return `${r2Public}/${proxyMatch[1]}`;

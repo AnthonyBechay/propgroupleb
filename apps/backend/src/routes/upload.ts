@@ -4,6 +4,7 @@ import { uploadFile, deleteFile, extractKeyFromUrl } from '../services/upload.se
 import { compressVideoBuffer } from '../services/video.service.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
+import { resolveMediaOwner } from '../utils/media-layout.js';
 
 const router: Router = express.Router();
 
@@ -42,7 +43,10 @@ const videoUpload = multer({
 });
 
 // POST /api/upload — Upload single image (field: "file")
-// Optional query param: ?propertySlug=my-property for organized storage
+// Optional `propertySlug` (body or query): the property's id, slug or an old
+// slug. It decides the folder, properties/<PG-ref>_<slug>/…; when it matches no
+// property yet (the "new property" form), the file is staged and moved into the
+// property's folder once it is saved.
 router.post(
   '/',
   authenticateToken,
@@ -61,14 +65,14 @@ router.post(
     const allowedFolders = ['properties', 'buildings', 'units', 'branding', 'general', 'users', 'documents'];
     const safeFolder = allowedFolders.includes(folder) ? folder : 'properties';
     const result = await uploadFile(file.buffer, file.originalname, file.mimetype, safeFolder, {
-      propertySlug: propertySlug as string | undefined,
+      owner: await resolveMediaOwner(propertySlug),
     });
     res.status(201).json({ url: result.url, key: result.key });
   })
 );
 
 // POST /api/upload/video — Upload single video
-// Optional query param: ?propertySlug=my-property for organized storage
+// `propertySlug` as above.
 router.post(
   '/video',
   authenticateToken,
@@ -86,7 +90,7 @@ router.post(
     const compressed = await compressVideoBuffer(file.buffer, file.originalname);
     const baseName = file.originalname.replace(/\.[^.]+$/, '') + compressed.ext;
     const result = await uploadFile(compressed.buffer, baseName, compressed.contentType, 'videos', {
-      propertySlug: propertySlug as string | undefined,
+      owner: await resolveMediaOwner(propertySlug),
     });
     res.status(201).json({ url: result.url, key: result.key });
   })

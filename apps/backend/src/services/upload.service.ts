@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, CopyObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
 import path from 'path';
@@ -84,7 +84,22 @@ export const s3Client = new S3Client({
   },
 });
 
+/**
+ * Storage model (see STORAGE-MIGRATION.md at the workspace root).
+ *
+ *   R2_BUCKET_NAME          public bucket, served at R2_PUBLIC_URL
+ *                           (assets.propgrouplb.com): property media, site chrome,
+ *                           owner submissions, documents
+ *   R2_PRIVATE_BUCKET_NAME  optional private bucket with NO public domain:
+ *                           chat media. Read only through /api/files by staff.
+ *                           Unset → chat media is written to the public bucket as
+ *                           before (still staff-only through the proxy).
+ *
+ * Reads of a private key try the private bucket, then the public one, so chat
+ * files written before the private bucket existed keep working.
+ */
 export const BUCKET_NAME = process.env.R2_BUCKET_NAME || '';
+const PRIVATE_BUCKET_NAME = process.env.R2_PRIVATE_BUCKET_NAME || '';
 const PUBLIC_URL = process.env.R2_PUBLIC_URL || '';
 
 /** Ensure a URL/host has an https:// scheme and no trailing slash. */
@@ -95,29 +110,42 @@ function ensureAbsoluteHttps(value: string): string {
 }
 
 /**
- * Get the base URL for file access.
- * Uses NEXT_PUBLIC_API_URL env var if set, otherwise falls back to R2 public URL.
- * The /api/files/ proxy endpoint ensures files are always accessible.
+ * Keys only staff may read: chat attachments (client photos, voice notes,
+ * documents people send us). The folder name used to hold the client's phone
+ * number, so even the key is personal data.
+ */
+export function isPrivateKey(key: string): boolean {
+  return key.startsWith('chats/');
+}
+
+/** The bucket a new object with this key is written to. */
+function bucketForWrite(key: string): string {
+  return PRIVATE_BUCKET_NAME && isPrivateKey(key) ? PRIVATE_BUCKET_NAME : BUCKET_NAME;
+}
+
+/** Buckets to try, in order, when reading this key. */
+function bucketsForRead(key: string): string[] {
+  if (isPrivateKey(key) && PRIVATE_BUCKET_NAME) return [PRIVATE_BUCKET_NAME, BUCKET_NAME];
+  return [BUCKET_NAME];
+}
+
+/**
+ * Base of the backend file proxy (`https://api.…/api/files`).
  *
- * The result is **always** a fully-qualified https URL — never protocol-less,
- * never trailing-slashed. Stored values were silently broken before because
- * a misconfigured R2_PUBLIC_URL (e.g. just "assets.propgrouplb.com") flowed
+ * Always a fully-qualified https URL — never protocol-less, never
+ * trailing-slashed. Stored values were silently broken before because a
+ * misconfigured R2_PUBLIC_URL (e.g. just "assets.propgrouplb.com") flowed
  * straight through; browsers then treated those URLs as relative paths.
  */
-function getFileBaseUrl(): string {
-  // Prefer explicit API URL (e.g., https://api.propgrp.com).
-  // Use API_URL (backend env var), NOT NEXT_PUBLIC_API_URL — that prefix is a
-  // Next.js build-time convention and will be undefined in a plain Node/Express process.
+function proxyBaseUrl(): string {
+  // API_URL (backend env var), NOT NEXT_PUBLIC_API_URL — that prefix is a
+  // Next.js build-time convention and may be undefined in a plain Node process.
   const apiUrl = process.env.API_URL || process.env.NEXT_PUBLIC_API_URL;
   if (apiUrl) {
-    // Strip trailing /api if present so we don't double-up
     const base = ensureAbsoluteHttps(apiUrl.replace(/\/api\/?$/, ''));
     return `${base}/api/files`;
   }
-  // Fall back to R2 public URL (only works if R2.dev public access is enabled)
-  if (PUBLIC_URL) {
-    return ensureAbsoluteHttps(PUBLIC_URL);
-  }
+  if (PUBLIC_URL) return ensureAbsoluteHttps(PUBLIC_URL);
   // Dev fallback only — in production, silently returning a localhost URL
   // produces broken image links for every uploaded file. Fail loudly so the
   // misconfiguration is caught at first upload instead of after launch.
@@ -130,9 +158,25 @@ function getFileBaseUrl(): string {
 }
 
 /**
+ * The URL stored for an object.
+ *
+ * Public objects get their CDN URL (`https://assets.propgrouplb.com/<key>`):
+ * absolute, says which bucket it lives in, and served from Cloudflare's edge
+ * without a hop through this backend. They used to be stored as proxy URLs on
+ * the API host, which tied every stored link to that hostname.
+ *
+ * Private objects get a proxy URL — the proxy is the only way to read them.
+ * Without R2_PUBLIC_URL everything falls back to the proxy, as before.
+ */
+export function urlForKey(key: string): string {
+  if (!isPrivateKey(key) && PUBLIC_URL) return `${ensureAbsoluteHttps(PUBLIC_URL)}/${key}`;
+  return `${proxyBaseUrl()}/${key}`;
+}
+
+/**
  * Sanitize a string for use in file paths (slug-like)
  */
-function sanitizeForPath(str: string): string {
+export function sanitizeForPath(str: string): string {
   return str
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -140,16 +184,63 @@ function sanitizeForPath(str: string): string {
     .substring(0, 60);
 }
 
+/** What a property's media folder is named after. */
+export interface MediaOwner {
+  id: string;
+  ref: string | null;
+  slug: string | null;
+  title: string;
+}
+
 /**
- * Upload a file buffer to Cloudflare R2 with organized path structure
+ * One folder per property, named `<reference code>_<slug>`:
+ * `properties/PG-1042_sea-view-flat-jbeil`.
  *
- * Path strategy:
- *   buildings/{slug}/images/{timestamp}-{name}.ext                — building photos
- *   buildings/{slug}/documents/{doc-type}/{timestamp}-{name}.ext  — building documents
- *   properties/{slug}/images/{timestamp}-{name}.ext               — legacy property photos
- *   properties/{slug}/documents/{doc-type}/{timestamp}-{name}.ext — legacy property documents
- *   videos/{slug}/{timestamp}-{name}.ext                          — videos
- *   {folder}/{timestamp}-{name}.ext                               — fallback (documents, general, etc.)
+ * The reference code never changes, so the folder can always be found from
+ * the admin even after the property is renamed (the slug part then goes
+ * stale; that is cosmetic). It used to be the slug — or the title typed so
+ * far — alone, which is how one property ended up in several folders.
+ */
+export function propertyFolder(owner: MediaOwner): string {
+  const code = owner.ref || owner.id;
+  const name = sanitizeForPath(owner.slug || owner.title) || 'property';
+  return `properties/${code}_${name}`;
+}
+
+/** Upload folders that hold property media. */
+const PROPERTY_FOLDERS = new Set(['properties', 'buildings', 'units', 'videos', 'documents']);
+/** Upload folders that hold this site's own chrome. */
+const SITE_FOLDERS = new Set(['branding', 'general', 'users']);
+
+/** Sub-folder inside a property folder, by what is being uploaded. */
+function propertySubfolder(folder: string, documentType?: string): string {
+  if (folder === 'videos') return 'videos';
+  if (folder === 'units') return 'unit-photos';
+  if (folder === 'documents') return `documents/${sanitizeForPath(documentType || 'other') || 'other'}`;
+  return 'photos';
+}
+
+/** Where a property upload goes while its property does not exist yet. */
+export const STAGING_PREFIX = 'properties/_staging/';
+
+/**
+ * Upload a file buffer to Cloudflare R2.
+ *
+ * Key layout (one shape per kind of file):
+ *
+ *   properties/<PG-ref>_<slug>/photos/<file>            property photos
+ *   properties/<PG-ref>_<slug>/unit-photos/<file>       unit photos
+ *   properties/<PG-ref>_<slug>/videos/<file>            videos
+ *   properties/<PG-ref>_<slug>/documents/<type>/<file>  documents
+ *   properties/_staging/<yyyy-mm>/<kind>/<file>         uploaded on a property
+ *                                                       that isn't saved yet;
+ *                                                       moved into its folder on
+ *                                                       save (utils/media-layout.ts)
+ *   site/propgrouplb/<branding|general|users>/<file>    site chrome
+ *   submissions/<yyyy-mm>/<file>                        owner submissions
+ *   <folder>/<file>                                     anything else
+ *
+ * <file> is `<timestamp>-<name>-<shortid>.<ext>`.
  */
 export async function uploadFile(
   buffer: Buffer,
@@ -157,41 +248,32 @@ export async function uploadFile(
   contentType: string,
   folder: string,
   options?: {
-    propertySlug?: string;
+    /** The property this file belongs to. Resolve it with resolveMediaOwner(). */
+    owner?: MediaOwner | null;
     documentType?: string;
     customName?: string;
   }
 ): Promise<{ url: string; key: string }> {
   const ext = path.extname(originalName).toLowerCase();
-  const baseName = options?.customName
-    ? sanitizeForPath(options.customName)
-    : sanitizeForPath(path.basename(originalName, ext));
-  const timestamp = Date.now();
-  const shortId = randomUUID().substring(0, 8);
+  const baseName =
+    (options?.customName
+      ? sanitizeForPath(options.customName)
+      : sanitizeForPath(path.basename(originalName, ext))) || 'file';
+  const fileName = `${Date.now()}-${baseName}-${randomUUID().substring(0, 8)}${ext}`;
+  const month = new Date().toISOString().slice(0, 7);
 
   let key: string;
-
-  if (options?.propertySlug) {
-    const entitySlug = sanitizeForPath(options.propertySlug);
-    // Top-level prefix follows the entity type. Building photos land under
-    // buildings/<slug>/…, unit photos under units/<slug>/…, legacy property
-    // photos under properties/<slug>/…. Anything else (videos use folder
-    // 'videos') defaults to 'properties' so existing behaviour is preserved.
-    const prefix =
-      folder === 'buildings' ? 'buildings' : folder === 'units' ? 'units' : 'properties';
-
-    if (folder === 'documents' && options?.documentType) {
-      const docType = sanitizeForPath(options.documentType);
-      key = `${prefix}/${entitySlug}/documents/${docType}/${timestamp}-${baseName}-${shortId}${ext}`;
-    } else if (folder === 'videos') {
-      key = `${prefix}/${entitySlug}/videos/${timestamp}-${baseName}-${shortId}${ext}`;
-    } else {
-      // images / other entity files
-      key = `${prefix}/${entitySlug}/images/${timestamp}-${baseName}-${shortId}${ext}`;
-    }
+  if (PROPERTY_FOLDERS.has(folder)) {
+    const sub = propertySubfolder(folder, options?.documentType);
+    key = options?.owner
+      ? `${propertyFolder(options.owner)}/${sub}/${fileName}`
+      : `${STAGING_PREFIX}${month}/${sub}/${fileName}`;
+  } else if (SITE_FOLDERS.has(folder)) {
+    key = `site/propgrouplb/${folder}/${fileName}`;
+  } else if (folder === 'submissions') {
+    key = `submissions/${month}/${fileName}`;
   } else {
-    // Fallback for uploads without an entity slug (branding, general, etc.)
-    key = `${folder}/${timestamp}-${baseName}-${shortId}${ext}`;
+    key = `${sanitizeForPath(folder) || 'general'}/${fileName}`;
   }
 
   // Sanitize filename for Content-Disposition to avoid R2 signature issues with special chars
@@ -202,7 +284,7 @@ export async function uploadFile(
 
   await s3Client.send(
     new PutObjectCommand({
-      Bucket: BUCKET_NAME,
+      Bucket: bucketForWrite(key),
       Key: key,
       Body: body,
       ContentType: contentType,
@@ -211,8 +293,7 @@ export async function uploadFile(
     })
   );
 
-  const url = `${getFileBaseUrl()}/${key}`;
-  return { url, key };
+  return { url: urlForKey(key), key };
 }
 
 /**
@@ -227,64 +308,80 @@ export async function uploadFileAtKey(
 ): Promise<{ url: string; key: string }> {
   await s3Client.send(
     new PutObjectCommand({
-      Bucket: BUCKET_NAME,
+      Bucket: bucketForWrite(key),
       Key: key,
       Body: buffer,
       ContentType: contentType,
-      CacheControl: 'public, max-age=31536000, immutable',
+      CacheControl: isPrivateKey(key) ? 'private, max-age=3600' : 'public, max-age=31536000, immutable',
     })
   );
-  return { url: `${getFileBaseUrl()}/${key}`, key };
+  return { url: urlForKey(key), key };
 }
 
 /**
- * Upload a file buffer to Cloudflare R2 (legacy — simple folder/uuid path)
- * Kept for backward compatibility
+ * Copy an object to a new key, server-side (no download). Reads the source
+ * from whichever bucket holds it; writes the destination to the bucket its key
+ * belongs in. Returns false if the source doesn't exist.
  */
-export async function uploadFileSimple(
-  buffer: Buffer,
-  originalName: string,
-  contentType: string,
-  folder: string
-): Promise<{ url: string; key: string }> {
-  const ext = path.extname(originalName).toLowerCase();
-  const key = `${folder}/${randomUUID()}${ext}`;
+export async function copyObject(srcKey: string, destKey: string): Promise<boolean> {
+  for (const bucket of bucketsForRead(srcKey)) {
+    if (!(await existsIn(bucket, srcKey))) continue;
+    await s3Client.send(
+      new CopyObjectCommand({
+        Bucket: bucketForWrite(destKey),
+        Key: destKey,
+        CopySource: encodeURI(`${bucket}/${srcKey}`),
+        CacheControl: isPrivateKey(destKey) ? 'private, max-age=3600' : 'public, max-age=31536000, immutable',
+        MetadataDirective: 'REPLACE',
+        ...(await sourceHeaders(bucket, srcKey)),
+      })
+    );
+    return true;
+  }
+  return false;
+}
 
-  await s3Client.send(
-    new PutObjectCommand({
-      Bucket: BUCKET_NAME,
-      Key: key,
-      Body: buffer,
-      ContentType: contentType,
-      CacheControl: 'public, max-age=31536000, immutable',
-    })
-  );
+/** Content type/disposition of an object, carried over when MetadataDirective is REPLACE. */
+async function sourceHeaders(bucket: string, key: string) {
+  const head = await s3Client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+  return {
+    ...(head.ContentType ? { ContentType: head.ContentType } : {}),
+    ...(head.ContentDisposition ? { ContentDisposition: head.ContentDisposition } : {}),
+  };
+}
 
-  const url = `${getFileBaseUrl()}/${key}`;
-  return { url, key };
+async function existsIn(bucket: string, key: string): Promise<boolean> {
+  try {
+    await s3Client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Delete a file from Cloudflare R2
+ * Delete a file from every bucket it may live in (a delete of a missing key
+ * is not an error in R2).
  */
 export async function deleteFile(key: string): Promise<void> {
-  await s3Client.send(
-    new DeleteObjectCommand({
-      Bucket: BUCKET_NAME,
-      Key: key,
-    })
-  );
+  for (const bucket of bucketsForRead(key)) {
+    await s3Client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  }
 }
 
 /**
  * Generate a signed URL for reading an object (valid for 1 hour)
  */
 export async function getSignedFileUrl(key: string, expiresIn = 3600): Promise<string> {
-  const command = new GetObjectCommand({
-    Bucket: BUCKET_NAME,
-    Key: key,
-  });
-  return getSignedUrl(s3Client, command, { expiresIn });
+  const buckets = bucketsForRead(key);
+  let bucket = buckets[0];
+  for (const b of buckets) {
+    if (await existsIn(b, key)) {
+      bucket = b;
+      break;
+    }
+  }
+  return getSignedUrl(s3Client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn });
 }
 
 /**
@@ -292,26 +389,35 @@ export async function getSignedFileUrl(key: string, expiresIn = 3600): Promise<s
  * Accepts an optional Range header (e.g. "bytes=0-1023") so the proxy
  * can forward byte-range requests — required for video seeking and
  * PDF byte-range loading in the browser.
+ *
+ * The result carries `servedFrom`, the bucket that held the object.
  */
 export async function getFileStream(key: string, range?: string) {
-  const command = new GetObjectCommand({
-    Bucket: BUCKET_NAME,
-    Key: key,
-    ...(range ? { Range: range } : {}),
-  });
-  return s3Client.send(command);
+  const buckets = bucketsForRead(key);
+  let lastError: unknown;
+  for (const bucket of buckets) {
+    try {
+      const result = await s3Client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: key, ...(range ? { Range: range } : {}) })
+      );
+      return Object.assign(result, { servedFrom: bucket });
+    } catch (err: any) {
+      lastError = err;
+      const missing = err?.name === 'NoSuchKey' || err?.$metadata?.httpStatusCode === 404;
+      if (!missing) throw err;
+    }
+  }
+  throw lastError;
 }
 
 /**
  * Check if a file exists in R2
  */
 export async function fileExists(key: string): Promise<boolean> {
-  try {
-    await s3Client.send(new HeadObjectCommand({ Bucket: BUCKET_NAME, Key: key }));
-    return true;
-  } catch {
-    return false;
+  for (const bucket of bucketsForRead(key)) {
+    if (await existsIn(bucket, key)) return true;
   }
+  return false;
 }
 
 /**
@@ -320,8 +426,9 @@ export async function fileExists(key: string): Promise<boolean> {
  */
 export function extractKeyFromUrl(url: string): string | null {
   // Handle R2 public URL / custom domain (e.g. https://assets.propgrouplb.com/<key>)
-  if (PUBLIC_URL && url.startsWith(PUBLIC_URL)) {
-    return url.slice(PUBLIC_URL.length).replace(/^\//, '');
+  if (PUBLIC_URL) {
+    const base = ensureAbsoluteHttps(PUBLIC_URL);
+    if (url.startsWith(`${base}/`)) return url.slice(base.length + 1);
   }
   // Also handle custom domain if R2_PUBLIC_URL wasn't set at delete time
   // but the URL was stored with the custom domain

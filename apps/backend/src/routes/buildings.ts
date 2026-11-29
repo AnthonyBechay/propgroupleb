@@ -1,6 +1,7 @@
 import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '@propgroup/db';
+import { adoptPropertyMedia } from '../utils/media-layout.js';
 import { authenticateToken, requireAdmin, logAdminAction, optionalAuthenticateToken, isStaff } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
 import { shouldCountView, countBuildingView } from '../utils/view-counting.js';
@@ -411,6 +412,9 @@ router.post(
     });
 
     void syncPinFromLink(result.id);
+    // Photos uploaded before the property existed were staged; now it has a
+    // reference code, move them into its folder (after the response).
+    res.on('finish', () => void adoptPropertyMedia(result.id));
     await logAdminAction('CREATE_BUILDING', 'building', result.id, { title: result.title }, authReq);
     sendCreated(res, result, 'Building created successfully');
   })

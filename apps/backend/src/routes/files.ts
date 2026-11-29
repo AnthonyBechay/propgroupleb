@@ -1,9 +1,9 @@
 import express, { type Request, type Response, type Router } from 'express';
-import { getFileStream, getSignedFileUrl, BUCKET_NAME } from '../services/upload.service.js';
+import { getFileStream, isPrivateKey } from '../services/upload.service.js';
 import { asyncHandler } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { recordFileRead, storageUsageSnapshot } from '../utils/storage-usage.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin, optionalAuthenticateToken, isStaff } from '../middleware/auth.js';
 import { Readable } from 'stream';
 
 const router: Router = express.Router();
@@ -52,6 +52,19 @@ router.get(
       return;
     }
 
+    // Chat attachments are staff-only. Answer a stranger exactly as for a
+    // file that doesn't exist, so the proxy doesn't confirm a key is real.
+    // (The login cookie reaches this host from propgrouplb.com: same site.)
+    const isPrivate = isPrivateKey(key);
+    if (isPrivate) {
+      await new Promise<void>((resolve) => void optionalAuthenticateToken(req, res, () => resolve()));
+      if (!isStaff(req)) {
+        recordFileRead(key, 'not-found', req.get('referer'));
+        res.status(404).json({ error: 'File not found' });
+        return;
+      }
+    }
+
     try {
       // Forward Range header so byte-range requests work (video seeking,
       // PDF page-by-page loading in browser, resumable downloads).
@@ -63,7 +76,7 @@ router.get(
         res.status(404).json({ error: 'File not found' });
         return;
       }
-      recordFileRead(key, BUCKET_NAME || 'canonical', req.get('referer'));
+      recordFileRead(key, result.servedFrom, req.get('referer'));
 
       // --- Response headers ---
       if (result.ContentType) {
@@ -85,9 +98,15 @@ router.get(
       }
       // Tell clients we accept range requests
       res.setHeader('Accept-Ranges', 'bytes');
-      // Files are immutable — key contains timestamp + UUID
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      if (isPrivate) {
+        // Never in a shared cache (Cloudflare, a proxy): it was served on a login.
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('Vary', 'Cookie');
+      } else {
+        // Files are immutable — key contains timestamp + UUID
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      }
 
       // 206 Partial Content for range requests, 200 otherwise
       const statusCode = range && result.ContentRange ? 206 : 200;
@@ -117,34 +136,9 @@ router.get(
   })
 );
 
-/**
- * GET /api/files-signed?key=...
- * Generate a short-lived signed URL (redirect) for a file.
- * Useful for downloads with proper filename.
- */
-router.get(
-  '-signed',
-  asyncHandler(async (req: Request, res: Response) => {
-    const key = req.query.key as string;
-
-    if (!key) {
-      res.status(400).json({ error: 'File key query parameter is required' });
-      return;
-    }
-
-    if (key.includes('..')) {
-      res.status(400).json({ error: 'Invalid file path' });
-      return;
-    }
-
-    try {
-      const signedUrl = await getSignedFileUrl(key, 3600); // 1 hour
-      res.redirect(signedUrl);
-    } catch (err: any) {
-      logger.error('Signed URL error', err);
-      res.status(404).json({ error: 'File not found' });
-    }
-  })
-);
+// There was a GET /api/files-signed route here. It was never reachable — the
+// router is mounted at /api/files, and Express does not route the sibling path
+// /api/files-signed to it — and, had it worked, it would have handed anyone a
+// signed link to any key, private ones included. Removed rather than fixed.
 
 export default router;

@@ -583,10 +583,11 @@ const HIGHLIGHT_SUGGESTIONS = [
 export function MediaSection({
   f, set, disabled, buildingId, deleteFromStorage = true,
 }: SectionProps & { buildingId?: string; deleteFromStorage?: boolean }) {
-  // Group uploads under buildings/<slug>/… in R2. Prefer the title (readable
-  // folders); fall back to the id for a brand-new untitled property so files
-  // still get a stable home.
-  const slug = (f.title.trim() || buildingId || '').trim()
+  // Tells the upload which property it belongs to, so files land in
+  // properties/<PG-ref>_<slug>/… in R2. The id once the property exists; until
+  // then nothing the server can match, and it stages the files and moves them
+  // into the folder when the property is saved (backend utils/media-layout.ts).
+  const slug = (buildingId || '').trim()
 
   return (
     <FormSection

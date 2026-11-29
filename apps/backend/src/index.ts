@@ -24,6 +24,7 @@ import propertyRoutes from './routes/properties.js';
 import buildingRoutes from './routes/buildings.js';
 import unitRoutes from './routes/units.js';
 import { touchPropertyAfterEdit } from './middleware/touch-listings.js';
+import { adoptMediaAfterEdit } from './middleware/adopt-media.js';
 import listingRoutes from './routes/listings.js';
 import fxRateRoutes from './routes/fx-rates.js';
 import userRoutes from './routes/users.js';
@@ -362,8 +363,8 @@ app.get('/health', (_req, res) => {
 
 // API routes — core
 app.use('/api/auth', authRoutes);
-app.use('/api/buildings', privateFieldGuard, touchPropertyAfterEdit('building'), buildingRoutes);
-app.use('/api/units', privateFieldGuard, touchPropertyAfterEdit('unit'), unitRoutes);
+app.use('/api/buildings', privateFieldGuard, touchPropertyAfterEdit('building'), adoptMediaAfterEdit('building'), buildingRoutes);
+app.use('/api/units', privateFieldGuard, touchPropertyAfterEdit('unit'), adoptMediaAfterEdit('unit'), unitRoutes);
 app.use('/api/listings', privateFieldGuard, touchPropertyAfterEdit('listing'), listingRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/favorites', privateFieldGuard, favoriteRoutes);

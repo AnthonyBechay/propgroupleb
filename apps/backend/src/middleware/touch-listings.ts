@@ -40,7 +40,7 @@ export function touchPropertyAfterEdit(kind: 'building' | 'unit' | 'listing') {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function propertyOf(kind: 'building' | 'unit' | 'listing', id: string | undefined, body: any): Promise<string | null> {
+export async function propertyOf(kind: 'building' | 'unit' | 'listing', id: string | undefined, body: any): Promise<string | null> {
   if (kind === 'building') return id || null; // POST / creates one: it is new anyway
   if (kind === 'unit') {
     if (!id || id === 'mine') return null;

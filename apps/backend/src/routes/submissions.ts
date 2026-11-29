@@ -13,6 +13,7 @@ import { uploadFile } from '../services/upload.service.js';
 import { compressVideoBuffer } from '../services/video.service.js';
 import { logger } from '../utils/logger.js';
 import type { AuthenticatedRequest } from '../types/index.js';
+import { adoptPropertyMedia } from '../utils/media-layout.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Owner submissions — the public "list your property, zero commission" intake.
@@ -344,6 +345,11 @@ router.post(
       });
       return { building, unit, listing };
     });
+
+    // The owner's photos live under submissions/ or chats/ (staff-only). Copy
+    // them into the new property's own public folder before anyone previews or
+    // publishes it. The submission and the chat keep their originals.
+    await adoptPropertyMedia(result.building.id);
 
     await logAdminAction('APPROVE_SUBMISSION', 'property_submission', submission.id, {
       buildingId: result.building.id,
