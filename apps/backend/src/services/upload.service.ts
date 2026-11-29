@@ -433,7 +433,7 @@ export function extractKeyFromUrl(url: string): string | null {
   }
   // Also handle custom domain if R2_PUBLIC_URL wasn't set at delete time
   // but the URL was stored with the custom domain
-  const customDomainMatch = url.match(/^https:\/\/assets\.propgrouplb\.com\/(.+)$/);
+  const customDomainMatch = url.match(/^https:\/\/(?:assets|media)\.propgrouplb\.com\/(.+)$/);
   if (customDomainMatch) return customDomainMatch[1];
   // Handle legacy r2.dev public URL
   const legacyR2Match = url.match(/^https:\/\/pub-[a-f0-9]+\.r2\.dev\/(.+)$/);

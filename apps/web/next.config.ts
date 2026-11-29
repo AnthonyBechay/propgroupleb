@@ -40,6 +40,8 @@ const imageConfig: NextConfig['images'] = useCloudflareLoader
         { protocol: 'https', hostname: 'pub-*.r2.dev' },
         // Custom R2 domain fronted by Cloudflare.
         { protocol: 'https', hostname: 'assets.propgrouplb.com' },
+        // The bucket everything moves into (STORAGE-MIGRATION.md).
+        { protocol: 'https', hostname: 'media.propgrouplb.com' },
       ],
       ...IMAGE_SIZES,
       // 30 days: image keys include a content-hash suffix, so a changed image is

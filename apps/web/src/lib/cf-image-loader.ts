@@ -27,6 +27,9 @@ interface LoaderArgs {
   quality?: number
 }
 
+/** Asset hosts on the propgrouplb.com zone (Image Transformations enabled there). */
+const OUR_ASSET_ORIGINS = ['https://media.propgrouplb.com', 'https://assets.propgrouplb.com']
+
 export default function cloudflareImageLoader({ src, width, quality }: LoaderArgs): string {
   // Data/blob URIs can't be edge-transformed — serve untouched.
   if (src.startsWith('data:') || src.startsWith('blob:')) return src
@@ -43,14 +46,18 @@ export default function cloudflareImageLoader({ src, width, quality }: LoaderArg
   // may not have Transformations enabled.
   if (src.startsWith('/')) return src
 
-  if (cdnOrigin) {
-    // Cloudflare resizes most reliably when the source is a same-zone PATH
-    // (not a full external URL, which needs an allow-list). Our images live on
-    // the CDN zone, so strip the origin and pass just the path.
-    if (src.startsWith(cdnOrigin)) {
-      const path = src.slice(cdnOrigin.length) // includes leading "/"
-      return `${cdnOrigin}/cdn-cgi/image/${options}${path}`
+  // Cloudflare resizes most reliably when the source is a same-zone PATH (not a
+  // full external URL, which needs an allow-list). So an image on any of our
+  // asset hosts is resized on that same host. Both hosts are listed because
+  // stored URLs move from one to the other during the storage migration, and
+  // this build must render both whichever one NEXT_PUBLIC_R2_PUBLIC_URL names.
+  for (const origin of [cdnOrigin, ...OUR_ASSET_ORIGINS]) {
+    if (origin && src.startsWith(`${origin}/`)) {
+      return `${origin}/cdn-cgi/image/${options}${src.slice(origin.length)}`
     }
+  }
+
+  if (cdnOrigin) {
     // Different host → fall back to the full-URL form.
     return `${cdnOrigin}/cdn-cgi/image/${options}/${src}`
   }
