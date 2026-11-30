@@ -3,11 +3,14 @@
 /**
  * Storefront order — which properties come first on each public site.
  *
- * One list, in the order visitors see it. A divider splits it in two:
+ * One list, in the order visitors see it, and a drop means exactly that
+ * order. A line splits it in two:
  *   above — pinned, in the order set here (Listing/Building.sortRank)
  *   below — automatic, most recently edited first, exactly as before
- * Dragging a row above the divider pins it at that spot; dragging it below
- * unpins it, and it drops back to wherever its last edit puts it.
+ * Dropping a row anywhere pins it there and pins everything above it, so the
+ * line moves down to just under it. Unpin puts a row back in the automatic
+ * part. (A first version kept the automatic part fixed and snapped a dropped
+ * row back, which read as "drag does nothing".)
  *
  * Lebanon's site lists listings and propgrp.com lists properties, so each tab
  * orders what that site actually shows (apps/backend/src/routes/storefront-order.ts).
@@ -52,8 +55,6 @@ const MARKETS: { value: Market; label: string; site: string; noun: string }[] = 
   { value: 'INTERNATIONAL', label: 'International', site: 'propgrp.com', noun: 'property' },
 ]
 
-/** The divider is a row in the sortable list, so drops land on either side of it. */
-const DIVIDER = '__divider__'
 
 export default function StorefrontOrderPage() {
   const [market, setMarket] = useState<Market>('LEBANON')
@@ -66,7 +67,7 @@ export default function StorefrontOrderPage() {
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title="Storefront order"
-        description="The order visitors see. Drag a property above the line to pin it there. Everything below the line sorts itself, most recently edited first."
+        description="This is the order visitors see. Drag a row to where it should appear. Everything above the line is pinned; everything below sorts itself, most recently edited first."
       />
       {loading || error || !data ? (
         <>
@@ -136,7 +137,7 @@ function Board({
   const restShown = q
     ? rest.filter((i) => `${i.title} ${i.ref ?? ''} ${i.subtitle ?? ''}`.toLowerCase().includes(q))
     : rest
-  const rowIds = [...pinned.map((i) => i.id), DIVIDER, ...restShown.map((i) => i.id)]
+  const rowIds = [...pinned.map((i) => i.id), ...restShown.map((i) => i.id)]
 
   const dirty = pinnedIds.join('|') !== initialPins.join('|')
   useUnsavedChanges(dirty)
@@ -170,8 +171,11 @@ function Board({
     const to = rowIds.indexOf(String(over.id))
     if (from < 0 || to < 0) return
     const moved = arrayMove(rowIds, from, to)
-    // Whatever sits above the divider is the pinned list, in that order.
-    change(moved.slice(0, moved.indexOf(DIVIDER)))
+    // What you see is the order visitors get: the dropped row is pinned where
+    // it landed, and so is everything above it. A row brought up from below
+    // adds one to the pinned part, so nothing already pinned is pushed out.
+    const pinnedAfter = from < pinnedIds.length ? pinnedIds.length : pinnedIds.length + 1
+    change(moved.slice(0, Math.max(pinnedAfter, to + 1)))
   }
 
   function switchMarket(m: Market) {
@@ -222,10 +226,17 @@ function Board({
 
       <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">
-            <span className="hidden lg:inline">Drag a row, or use its buttons.</span>
-            <span className="lg:hidden">Press and hold a row to drag it, or use its buttons.</span>
-          </p>
+          <div className="flex items-center gap-3">
+            <p className="text-xs text-slate-500">
+              <span className="hidden lg:inline">Drag a row to where it should appear, or use its buttons.</span>
+              <span className="lg:hidden">Press and hold a row to drag it, or use its buttons.</span>
+            </p>
+            {pinned.length > 0 && (
+              <button onClick={() => change([])} className="min-h-11 shrink-0 text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline">
+                Unpin all
+              </button>
+            )}
+          </div>
           <label className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <span className="sr-only">Search the automatic list</span>
@@ -263,10 +274,13 @@ function Board({
                 </SortableRow>
               ))}
 
-              <Divider pinnedCount={pinned.length} restCount={rest.length} />
-
               {restShown.map((item, i) => (
-                <SortableRow key={item.id} item={item} position={q ? undefined : pinned.length + i + 1}>
+                <SortableRow
+                  key={item.id}
+                  item={item}
+                  position={q ? undefined : pinned.length + i + 1}
+                  divider={i === 0 ? <Divider pinnedCount={pinned.length} restCount={rest.length} /> : undefined}
+                >
                   <IconButton label="Pin to top" onClick={() => pinAt(item.id, 0)}>
                     <ArrowUpToLine className="h-4 w-4" />
                   </IconButton>
@@ -307,39 +321,34 @@ function Board({
   )
 }
 
+/** Drawn at the top of the first automatic row, so it travels with the list as rows move. */
 function Divider({ pinnedCount, restCount }: { pinnedCount: number; restCount: number }) {
-  // Sortable but not draggable: it moves aside as rows pass it, which is what
-  // shows on which side of the line a drop will land.
-  const { setNodeRef, transform, transition } = useSortable({ id: DIVIDER, disabled: true })
   return (
-    <li
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      className="flex items-center gap-3 py-2"
-      aria-label="Pinned above, automatic below"
-    >
+    <div className="flex items-center gap-3 pb-2 pt-1" aria-label="Pinned above, automatic below">
       <span className="h-px flex-1 bg-slate-300" />
       <span className="text-center text-[11px] font-medium uppercase tracking-wide text-slate-500">
         {pinnedCount} pinned ↑ · ↓ {restCount} automatic, most recently edited first
       </span>
       <span className="h-px flex-1 bg-slate-300" />
-    </li>
+    </div>
   )
 }
 
 function SortableRow({
-  item, position, pinned = false, children,
-}: { item: Item; position?: number; pinned?: boolean; children: React.ReactNode }) {
+  item, position, pinned = false, divider, children,
+}: { item: Item; position?: number; pinned?: boolean; divider?: React.ReactNode; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn('touch-manipulation', isDragging && 'opacity-30')}
-      {...attributes}
-      {...listeners}
+      className={cn(isDragging && 'opacity-30')}
     >
-      <RowBody item={item} position={position} pinned={pinned}>{children}</RowBody>
+      {divider}
+      {/* The row, not the line above it, is what you grab. */}
+      <div className="touch-manipulation" {...attributes} {...listeners}>
+        <RowBody item={item} position={position} pinned={pinned}>{children}</RowBody>
+      </div>
     </li>
   )
 }
