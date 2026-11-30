@@ -20,7 +20,7 @@ import {
   ListFilter,
   ClipboardList,
   UserSearch,
-  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature,
+  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature, ListOrdered,
 } from 'lucide-react'
 import { CITY_MAPS } from '@/lib/city-maps'
 import { useAuth } from '@/contexts/AuthContext'
@@ -91,6 +91,7 @@ const GROUPS: NavGroup[] = [
       // and keep Properties lit; a second list of the same stock was one more
       // place to look.
       { name: 'Properties', href: '/admin/buildings', icon: Building2, match: ['/admin/listings'] },
+      { name: 'Storefront order', href: '/admin/storefront-order', icon: ListOrdered },
       { name: 'Location guides', href: '/admin/location-guides', icon: MapPin },
       // One entry per city in lib/city-maps — a new city adds itself here.
       ...CITY_MAPS.map((c) => ({ name: `Understand ${c.city}`, href: `/admin/city-maps/${c.slug}`, icon: MapIcon })),

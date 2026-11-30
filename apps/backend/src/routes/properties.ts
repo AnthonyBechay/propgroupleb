@@ -7,6 +7,7 @@ import { sendSuccess, sendPaginated, sendNotFound } from '../utils/response.js';
 import { buildPaginationResponse } from '../utils/pagination.js';
 import { buildingQuerySchema } from '../schemas/index.js';
 import { publicCountryFilter } from '../utils/market.js';
+import { compareRank } from '../utils/storefront-order.js';
 import { mapBuildingToProperty } from '../utils/property-mapper.js';
 
 const router: Router = express.Router();
@@ -125,6 +126,9 @@ router.get(
       take: 1000,
     });
 
+    // The office's manual order (Building.sortRank) isn't part of the flat
+    // contract, so it is kept beside the mapped rows rather than added to them.
+    const rankOf = new Map(buildings.map((b) => [b.id, b.sortRank]));
     let properties = buildings.map((b) => mapBuildingToProperty(b, { detail: false }));
     properties = applyDerivedFilters(properties, query as unknown as Record<string, unknown>);
 
@@ -145,8 +149,11 @@ router.get(
         properties.sort((a, b) => String(a.title).localeCompare(String(b.title)) * sortOrder);
         break;
       default:
-        // Featured first, then last modified, then newest.
+        // Manual order first (utils/storefront-order.ts), then featured, then
+        // last modified, then newest.
         properties.sort((a, b) => {
+          const ranked = compareRank(rankOf.get(String(a.id)), rankOf.get(String(b.id)));
+          if (ranked) return ranked;
           if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
           return byCreated(a, b);
         });

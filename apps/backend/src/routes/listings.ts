@@ -12,6 +12,7 @@ import type { AuthenticatedRequest } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 import { normalizeRef, looksLikeRef, buildingRefOf, isUnitRef } from '../utils/reference.js';
 import { publicCountryFilter } from '../utils/market.js';
+import { STOREFRONT_DEFAULT_ORDER } from '../utils/storefront-order.js';
 import { generateListingSlug, listingSlugSource } from '../utils/listing-slug.js';
 import {
   syncUnitLifecycleFromListing,
@@ -267,9 +268,10 @@ router.get(
 
     // Sort
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    // Default: last modified first (a property edit touches its listings, see
-    // middleware/touch-listings.ts), then newest.
-    let orderBy: Record<string, any>[] = [{ updatedAt: 'desc' }, { createdAt: 'desc' }];
+    // Default: the office's manual order first (Admin → Storefront order,
+    // utils/storefront-order.ts), then last modified (a property edit touches
+    // its listings, see middleware/touch-listings.ts), then newest.
+    let orderBy: Record<string, any>[] = [...STOREFRONT_DEFAULT_ORDER];
     if (q.sortBy === 'price' || q.sortBy === 'createdAt' || q.sortBy === 'views') {
       const order = q.sortOrder === 'asc' ? 'asc' : 'desc';
       orderBy = [{ [q.sortBy]: order }];

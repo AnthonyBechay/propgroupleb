@@ -13,6 +13,7 @@ import { deleteFile, extractKeyFromUrl } from '../services/upload.service.js';
 import type { AuthenticatedRequest } from '../types/index.js';
 import { nextBuildingRef, nextUnitRef, normalizeRef, looksLikeRef, buildingRefOf } from '../utils/reference.js';
 import { publicCountryFilter } from '../utils/market.js';
+import { STOREFRONT_DEFAULT_ORDER } from '../utils/storefront-order.js';
 import { countrySchema } from '../utils/market.js';
 import { syncPinFromLink } from '../utils/maps-pin.js';
 
@@ -269,11 +270,12 @@ router.get(
       prisma.building.findMany({
         where,
         include: BUILDING_LIST_INCLUDE,
-        // The storefronts (Georgia reads this list) show last modified first,
-        // then newest. Any edit to the property, a unit or a listing bumps
-        // updatedAt (middleware/touch-listings.ts); a view does not. The back
-        // office keeps newest-created first.
-        orderBy: isStaff(req) ? { createdAt: 'desc' } : [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+        // The storefronts (Georgia reads this list) show the office's manual
+        // order first (Admin → Storefront order, utils/storefront-order.ts),
+        // then last modified, then newest. Any edit to the property, a unit or
+        // a listing bumps updatedAt (middleware/touch-listings.ts); a view does
+        // not. The back office keeps newest-created first.
+        orderBy: isStaff(req) ? { createdAt: 'desc' } : STOREFRONT_DEFAULT_ORDER,
         skip,
         take: limit,
       }),

@@ -42,6 +42,7 @@ import shareRoutes from './routes/share.js';
 import documentRoutes from './routes/documents.js';
 import fileRoutes from './routes/files.js';
 import locationGuideRoutes from './routes/location-guides.js';
+import storefrontOrderRoutes from './routes/storefront-order.js';
 import submissionRoutes from './routes/submissions.js';
 import crmRoutes from './routes/crm.js';
 import inboxRoutes from './routes/inbox.js';
@@ -391,6 +392,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/location-guides', locationGuideRoutes);
+app.use('/api/storefront-order', storefrontOrderRoutes);
 app.use('/api/share', privateFieldGuard, shareRoutes);
 app.use('/api/submissions', submissionRoutes);
 // Mounted ahead of the CRM router so /api/crm/inbox/* is not read as /:id.

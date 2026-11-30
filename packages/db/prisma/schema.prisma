@@ -458,6 +458,10 @@ model Building {
   featured      Boolean            @default(false)
   featuredUntil DateTime?
   views         Int                @default(0)
+  /// Manual position on propgrp.com (1 = first), set from Admin → Storefront
+  /// order. Empty = no manual position: sorted by last modified after every
+  /// ranked one. Lebanon orders listings instead, see Listing.sortRank.
+  sortRank      Int?
 
   // Media
   images         String[]
@@ -754,6 +758,11 @@ model Listing {
   publishedAt   DateTime?
   closedAt      DateTime?
   closingReason String?
+
+  /// Manual position on propgrouplb.com (1 = first), set from Admin →
+  /// Storefront order. Empty = sorted by last modified after every ranked one.
+  /// propgrp.com orders properties instead, see Building.sortRank.
+  sortRank Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -335,6 +335,17 @@ bumps `updatedAt` on a property and all its listings after any admin write under
 `countBuildingView()` (raw SQL) so a visit never moves a property up. Don't
 increment `views` with a Prisma `update`.
 
+### Manual order comes first (Admin → Storefront order)
+
+`/admin/storefront-order` pins rows to the top of each site, in a chosen order;
+unpinned rows keep the last-modified sort. Each site ranks what it lists:
+`Listing.sortRank` for propgrouplb.com, `Building.sortRank` for propgrp.com.
+`STOREFRONT_DEFAULT_ORDER` (`utils/storefront-order.ts`) is the public default
+in `/api/listings` and `/api/buildings`; `/api/properties` applies the same rank
+in memory before its featured-first rule. `PUT /api/storefront-order` writes
+ranks with raw SQL so a reorder never bumps `updatedAt`. An explicit `sortBy`
+(price, views…) ignores the manual order.
+
 ### Viewing agreements are bilingual
 
 `config/viewing-terms.ts` holds every clause in English **and** Arabic (the
