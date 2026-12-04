@@ -39,7 +39,8 @@ Express 4 + Prisma + PostgreSQL API for the PropGroup real estate platform.
    | `R2_ACCESS_KEY_ID` | R2 API token key ID |
    | `R2_SECRET_ACCESS_KEY` | R2 API token secret |
    | `R2_BUCKET_NAME` | R2 bucket name |
-   | `R2_PUBLIC_URL` | Public bucket URL (`https://pub-<id>.r2.dev`) |
+   | `R2_PUBLIC_URL` | Public bucket URL (`https://media.propgrouplb.com`) |
+   | `R2_PRIVATE_BUCKET_NAME` | Private bucket for chat media (`propgroup-data-private`) |
 
 3. **Database**:
    ```bash

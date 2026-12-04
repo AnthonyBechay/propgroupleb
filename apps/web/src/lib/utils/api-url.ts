@@ -33,7 +33,7 @@ export function normalizeApiUrl(url?: string): string {
  *
  * **Mode A — direct R2 (preferred):**
  * If `NEXT_PUBLIC_R2_PUBLIC_URL` points at the public R2 bucket
- * (e.g. `https://pub-fc6e8f....r2.dev`), backend-proxy URLs of the form
+ * (`https://media.propgrouplb.com`), backend-proxy URLs of the form
  * `…/api/files/<key>` are rewritten to `${R2_PUBLIC_URL}/<key>`. The
  * browser then fetches images directly from Cloudflare R2 — no hop
  * through our backend container at all. With Cloudflare's CDN in front
@@ -60,14 +60,14 @@ export function normalizeFileUrl(url: string): string {
   if (!url) return url;
 
   // r2Public MUST be a fully-qualified https URL. The env var is frequently set without
-  // a scheme (e.g. "assets.propgrouplb.com"), and concatenating that with a key produces
+  // a scheme (e.g. "media.propgrouplb.com"), and concatenating that with a key produces
   // a protocol-less src that the browser resolves as a relative path → 404s like
-  // `/admin/buildings/assets.propgrouplb.com/...`. Always force https.
+  // `/admin/buildings/media.propgrouplb.com/...`. Always force https.
   const r2PublicRaw = process.env.NEXT_PUBLIC_R2_PUBLIC_URL;
   const r2Public = r2PublicRaw ? ensureHttps(r2PublicRaw) : undefined;
 
   // ── Step 1: prepend https:// to protocol-less input URLs ───────────────────
-  // Old DB rows stored URLs without a scheme (e.g. "assets.propgrouplb.com/buildings/123.jpg"
+  // Old DB rows stored URLs without a scheme (e.g. "media.propgrouplb.com/properties/123.jpg"
   // or "pub-abc.r2.dev/foo.jpg"). Without a scheme the browser treats them as a relative
   // path. Detect "looks-like-a-hostname/path" and upgrade. Skip already-absolute / rooted.
   let working = url;

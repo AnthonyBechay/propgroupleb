@@ -88,7 +88,7 @@ export const s3Client = new S3Client({
  * Storage model (see STORAGE-MIGRATION.md at the workspace root).
  *
  *   R2_BUCKET_NAME          public bucket, served at R2_PUBLIC_URL
- *                           (assets.propgrouplb.com): property media, site chrome,
+ *                           (media.propgrouplb.com): property media, site chrome,
  *                           owner submissions, documents
  *   R2_PRIVATE_BUCKET_NAME  optional private bucket with NO public domain:
  *                           chat media. Read only through /api/files by staff.
@@ -135,7 +135,7 @@ function bucketsForRead(key: string): string[] {
  *
  * Always a fully-qualified https URL — never protocol-less, never
  * trailing-slashed. Stored values were silently broken before because a
- * misconfigured R2_PUBLIC_URL (e.g. just "assets.propgrouplb.com") flowed
+ * misconfigured R2_PUBLIC_URL (e.g. just "media.propgrouplb.com") flowed
  * straight through; browsers then treated those URLs as relative paths.
  */
 function proxyBaseUrl(): string {
@@ -161,7 +161,7 @@ function proxyBaseUrl(): string {
 /**
  * The URL stored for an object.
  *
- * Public objects get their CDN URL (`https://assets.propgrouplb.com/<key>`):
+ * Public objects get their CDN URL (`https://media.propgrouplb.com/<key>`):
  * absolute, says which bucket it lives in, and served from Cloudflare's edge
  * without a hop through this backend. They used to be stored as proxy URLs on
  * the API host, which tied every stored link to that hostname.
@@ -426,18 +426,15 @@ export async function fileExists(key: string): Promise<boolean> {
  * Returns null for external URLs (e.g. unsplash) that are not stored in R2.
  */
 export function extractKeyFromUrl(url: string): string | null {
-  // Handle R2 public URL / custom domain (e.g. https://assets.propgrouplb.com/<key>)
+  // Handle R2 public URL / custom domain (https://media.propgrouplb.com/<key>)
   if (PUBLIC_URL) {
     const base = ensureAbsoluteHttps(PUBLIC_URL);
     if (url.startsWith(`${base}/`)) return url.slice(base.length + 1);
   }
   // Also handle custom domain if R2_PUBLIC_URL wasn't set at delete time
   // but the URL was stored with the custom domain
-  const customDomainMatch = url.match(/^https:\/\/(?:assets|media)\.propgrouplb\.com\/(.+)$/);
+  const customDomainMatch = url.match(/^https:\/\/media\.propgrouplb\.com\/(.+)$/);
   if (customDomainMatch) return customDomainMatch[1];
-  // Handle legacy r2.dev public URL
-  const legacyR2Match = url.match(/^https:\/\/pub-[a-f0-9]+\.r2\.dev\/(.+)$/);
-  if (legacyR2Match) return legacyR2Match[1];
   // Handle proxy URL format: …/api/files/<key>
   const proxyMatch = url.match(/\/api\/files\/(.+)$/);
   if (proxyMatch) return proxyMatch[1];

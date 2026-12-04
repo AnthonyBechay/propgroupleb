@@ -619,6 +619,43 @@ async function rewriteLanguage(
   }
 }
 
+/**
+ * Clients drift off when a reply reads like a call centre: "Thank you for
+ * reaching out to us about our Batumi seafront projects. I would be happy to
+ * send over all the details, but first, could you please provide your full
+ * name?" is 160 characters for "Hi! Your full name?". The prompt asks for
+ * short; this catches what still comes out long or stock-phrased.
+ */
+const BOT_PHRASES = /thank you (so much |very much )?for (reaching out|contacting|your interest|getting in touch|your time|your patience)|thanks for reaching out|i would be (happy|glad|delighted|more than happy) to|i'?d be (happy|glad|delighted) to|to get started|before we (dive|get started|proceed|go)|please (do not|don'?t) hesitate|feel free to|it is a pleasure|it'?s a pleasure to meet|nice to meet you, .{1,30}\. it|if you have any (other |further |more )?questions|is there anything else (i can|you)|i hope this (helps|message)|great question|you(?:'re| are) (?:very |most )?welcome, |just let me know|please let me know (?:whenever|if|once|what)|شكراً لتواصلك|شكرا لتواصلك|بكل سرور|لا تتردد/i;
+const BOT_LENGTH = 300;
+
+export function soundsLikeABot(text: string): string | null {
+  const words = text.replace(/https?:\/\/\S+/g, '').trim();
+  const phrase = words.match(BOT_PHRASES);
+  if (phrase) return `stock phrase "${phrase[0]}"`;
+  if (words.length > BOT_LENGTH) return `${words.length} characters`;
+  return null;
+}
+
+/** Make a reply read like a person texting. The original goes out if this fails or comes back no shorter. */
+async function shortenReply(text: string, expect: ReplyLanguage | null, conversationId: string): Promise<{ text: string; usd: number }> {
+  const guide = expect === 'arabic' ? LEBANESE_ARABIC : expect === 'arabizi' || expect === 'latin' ? LEBANESE_LATIN : '';
+  const session = new ChatSession(
+    `You edit WhatsApp messages written by someone at a real estate office, so they read like a real person texting a client. Make the message you are given as short as it can be without losing anything the client needs: at most two short sentences and one question, under 40 words. Remove "thank you for reaching out", "I would be happy to", "to get started", "feel free", "don't hesitate", "if you have any questions" and every other stock phrase. Keep the same language and dialect, every name, number, price, reference code and link, and the question it asks, if any. Output only the message.${guide ? `\n\n${guide}` : ''}`,
+    [],
+    { feature: 'chat-reply', conversationId },
+    chatModelOrder('economy')[0]
+  );
+  try {
+    const result = await session.send([{ role: 'user', parts: [{ text }] }], true);
+    const out = (result.text || '').trim();
+    return { text: out && out.length < text.length ? out : text, usd: session.spent.usd };
+  } catch (err) {
+    logger.warn('Auto-reply: shortening failed, sending as written', { conversationId, error: (err as Error).message });
+    return { text, usd: session.spent.usd };
+  }
+}
+
 /** Short, single-line text for the log, or nothing when LOG_CHAT_TEXT=false. */
 function preview(text: string | null | undefined, max = 160): string | undefined {
   if (!text || process.env.LOG_CHAT_TEXT === 'false') return undefined;
@@ -725,7 +762,9 @@ function systemPrompt(context: string, replyStyle: ChatAiSettings['replyStyle'],
 
 How to write:
 ${LANGUAGE_RULE[replyStyle]}${thisReply ? `\n- ${thisReply}` : ''}
-- Write like a helpful person texting: one to three short sentences, at most one question at a time. No lists, no markdown, no emojis unless the client uses them.
+- Write like a real person from the office texting on WhatsApp: short and warm, usually one or two sentences and under 40 words, at most one question. No lists, no markdown, no emojis unless the client uses them.
+- Never sound like a call centre or a bot. Never write "Thank you for reaching out", "I would be happy to", "To get started", "Before we dive in", "Feel free to", "Don't hesitate", "It is a pleasure to meet you", "If you have any questions", "Is there anything else I can help you with". Just say the thing: "Sure! Here are two in Batumi:", "The studio is 30 m² with a mountain view."
+- When you send properties, their name, price and link go under your message on their own. Do not repeat or describe each one in your text: one line to introduce them, then your question if you have one.
 - If the client sends a voice note, listen to it and answer what it says as if they had typed it.
 - A message that reads "Not received: …" in the middle of a conversation means the client sent something that did not reach us — usually a voice note or photo set to "view once". Do not guess what it said. Ask them, briefly and kindly, to send it again as a normal voice note or as text.
 - Never mention what you record for the team ("I have updated your file", "I saved your details"). Just carry on with the conversation.
@@ -854,10 +893,14 @@ async function run(conversationId: string, trigger: 'message' | 'sweep' | 'manua
 /** "ok", "thanks", "merci", "shukran", 👍 — a conversation ending, not a question. */
 const ACKNOWLEDGEMENT = /^\s*(ok(ay)?|k|thanks?( you)?|thank u|thx|merci( beaucoup)?|shukran|tslam|yslamo|ysalmo|great|perfect|noted|ok tmm|tmm|tamam|habibi|7abibi|👍|🙏|❤️|شكرا|شكراً|تسلم|يسلمو|اوكي|تمام|حبيبي|حبيب القلب)[\s!.]*$/i;
 
+/** "نشالله خير", "إن شاء الله", "الله يخليك", "مشكور" — a goodbye in Arabic letters. */
+const ARABIC_CLOSING = /^[\s!.،🙏👍❤️]*(?:(?:ن?شالله|ان ?شاء ?الله|إن ?شاء ?الله|انشالله|خير|الله يخليك|الله يسلمك|يسلمو|يسلموا|تسلم|تسلمي|مشكور|مشكورة|شكرا|شكراً|ميرسي|تمام|اوكي|أوكي|حبيبي|ولو|بالتوفيق|يعطيك العافية|منيح|ماشي)[\s!.،🙏👍❤️]*){1,4}$/;
+
 /** Words that only close a conversation: "For sure, thank you so much", "Thank you for your time". */
 const CLOSING_WORDS = new Set('ok okay k sure for thank thanks thx you u so much very a lot your time help all great perfect noted cool nice merci beaucoup shukran tslam yslamo ysalmo tmm tamam habibi 7abibi and too again have good day night'.split(' '));
 export function isClosingMessage(text: string): boolean {
   if (ACKNOWLEDGEMENT.test(text)) return true;
+  if (ARABIC_CLOSING.test(text)) return true;
   const words = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   return words.length > 0 && words.length <= 10 && words.every((w) => CLOSING_WORDS.has(w)) && words.some((w) => /^(thanks?|thx|merci|shukran|ok|okay)$/.test(w));
 }
@@ -1167,13 +1210,13 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     ? `The client's name is ${fullName} — use their first name naturally, and do not ask for it again.`
     : firstReply
       ? [
-          'This is your FIRST reply to this client. Greet them warmly (thank them for reaching out) and ask for their full name — that is the whole message: no properties, no prices, no other questions yet.',
+          'This is your FIRST reply to this client. Greet them in a few words and ask for their full name — that is the whole message, under 20 words: no properties, no prices, no other questions yet. Like a person would: "Hi Alaa! Sure, may I have your full name?"',
           realFirstName
             ? `Their WhatsApp profile says "${realFirstName}". You may greet them with that, but it is not their confirmed full name: still ask for it.`
             : profileName
               ? `Their WhatsApp profile name ("${profileName}") is a handle, not a name — do not greet them with it.`
               : null,
-          'If they asked about a project or the advert, say in a few words that you will send them its details right after. Do not mention links, attachments or anything "below".',
+          'If they asked about a project or the advert, say in a few words that you will send its details right after ("Hi! Sure, I\'ll send you the Phirosmani details. Your full name first?"). Do not mention links, attachments or anything "below".',
         ].filter(Boolean).join(' ')
       : 'If the client has just told you their name, record it with save_client_requirements (fullName) and continue straight away with what they came for — the details of the property or project from the advert, or the next useful question. If they did not give it, do not ask again; just help them.';
   trace.nameStep = fullName ? 'known' : firstReply ? 'ask' : 'continue';
@@ -1470,6 +1513,18 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     trace.usd = (spent() + fixed.usd).toFixed(4);
   } else {
     trace.usd = spent().toFixed(4);
+  }
+
+  // Long or stock-phrased: say it like a person. Only kept if the language is still right.
+  const botty = soundsLikeABot(reply);
+  if (botty) {
+    trace.shortened = botty;
+    const short = await shortenReply(reply, language.expect, conversationId);
+    if (short.text !== reply && !languageProblem(short.text, language.expect, [lead?.name, profileName, fullName])) {
+      trace.charsBefore = reply.length;
+      reply = short.text;
+    }
+    trace.usd = (Number(trace.usd ?? 0) + short.usd).toFixed(4);
   }
 
   // The last gate. Holding back leaves the client waiting, so somebody is told;

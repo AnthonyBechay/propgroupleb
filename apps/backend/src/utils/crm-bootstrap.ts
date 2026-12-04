@@ -161,6 +161,73 @@ export async function normaliseCrmData(): Promise<void> {
     return `${added} old addresses restored`;
   });
 
+  // propgrp.com project URLs from before the back-office merge. The import
+  // gave every Georgian project a new id, and propgrp.com links cards by id,
+  // so Google and WhatsApp still carry /property/<old id> — plus slugs those
+  // projects had before Georgia renamed them, which it never recorded. Both go
+  // into previousSlugs, which every building lookup already honours.
+  await once('georgia_legacy_addresses_v1', async () => {
+    const legacy = new Map<string, Set<string>>();
+    const add = (buildingId: string, ...addresses: string[]) => {
+      if (!legacy.has(buildingId)) legacy.set(buildingId, new Set());
+      for (const a of addresses) legacy.get(buildingId)!.add(a);
+    };
+
+    // Every old id the importer recorded (scripts/import-georgia.ts).
+    const imported = await prisma.importedRecord.findMany({
+      where: { sourceSystem: 'propgrp', sourceTable: 'properties', targetTable: 'buildings' },
+      select: { sourceId: true, targetId: true },
+    });
+    for (const r of imported) add(r.targetId, r.sourceId);
+
+    // The same, matched by shared image files (storage-inventory/references.csv)
+    // in case a record is missing, plus older slugs: the image folder each
+    // project was first uploaded under, and slugs seen 404ing in the logs.
+    const KNOWN: Array<[string, string[]]> = [
+      ['cmt08clt100aq3kb81wst60he', ['cmqf916z5001oxh7ws5l79fc7']], // OXY Residence
+      ['cmt08cl8m00353kb8zydcs9zr', ['cmnqbdovy000saxzvp5to14j4', 'alliance-centropolis-hyatt-centric']],
+      ['cmt08cl2e000z3kb8miochi00', ['cmnqbdovb000gaxzvr1j2dgpx']], // Tonino Lamborghini
+      ['cmt08clpe009e3kb8v1jjajsl', ['cmpcc9z21005poyav5cqebjs9']], // Petra Sea Resort
+      ['cmt08clru00ab3kb8kw3k1ya0', ['cmps7kq0w000zxh7wgoe9h4xo']], // Hotel Navi
+      ['cmt08clcx004n3kb8ia5bq2d0', ['cmnqbdowo001caxzvyuos1www', 'next-gardens-kvariati']],
+      ['cmt08clgs00653kb87zuwl52y', ['cmnqbdowy001kaxzvyex5apqb', 'novotel-living-batumi']],
+      ['cmt08clbf00423kb8ypc67jmb', ['cmnqbdowj0018axzvawlukkhh']], // Archi Ramada
+      ['cmt08cluk00bb3kb8cnwsait9', ['cmqwagn5b002ixh7wypy7z5yu']], // Phirosmani
+      ['cmt08cl4m001k3kb8pd8u42ew', ['cmnqbdovn000kaxzvmccs5zef', 'bluesky-tower']],
+      ['cmt08clif006q3kb8k4fay1is', ['cmobi4g5m000msgr3naoa5kr3']], // Graphic Residence
+      ['cmt08cljz007b3kb8n7btexlk', ['cmok0g85x001a13onfsxz8xxc']], // Reverance
+      ['cmt08clwt00c83kb8sncvo2si', ['cmr4wpsx1002yxh7wpriqfjjl']], // Furnished studio
+      ['cmt08cln7008k3kb856l0pcep', ['cmosphs370014oyav42s8362s', 'olympus-development-shaping-georgia-s-future-through-luxury']],
+      ['cmt08cla8003k3kb8knmjdpfh', ['cmnqbdow90010axzvcaa8hgdj', 'royal-tulip-oval']],
+      ['cmt08cl75002n3kb86ucp9wok', [
+        'cmnqbdovt000oaxzv0zvac8cu', 'rotana-pontus-gonio',
+        'rotana-batumi-hotel-investment-5-star-hotel-investment-batumi-rotana-pontus-gonio-investment',
+      ]],
+      ['cmt08cled00583kb8rc2adb05', ['cmnqbdowt001gaxzv5i6wfmtr', 'royal-tulip-cube']],
+    ];
+    for (const [id, addresses] of KNOWN) add(id, ...addresses);
+
+    let added = 0;
+    for (const [buildingId, addresses] of legacy) {
+      const b = await prisma.building.findUnique({ where: { id: buildingId }, select: { slug: true, previousSlugs: true } });
+      if (!b) continue;
+      const fresh: string[] = [];
+      for (const a of addresses) {
+        if (a === b.slug || b.previousSlugs.includes(a)) continue;
+        // Never take an address another building answers to.
+        const owner = await prisma.building.findFirst({
+          where: { id: { not: buildingId }, OR: [{ id: a }, { slug: a }, { previousSlugs: { has: a } }] },
+          select: { id: true },
+        });
+        if (!owner) fresh.push(a);
+      }
+      if (fresh.length === 0) continue;
+      await prisma.building.update({ where: { id: buildingId }, data: { previousSlugs: { push: fresh } } });
+      added += fresh.length;
+    }
+    return `${added} old propgrp.com addresses restored across ${legacy.size} buildings`;
+  });
+
   // A finish now has one view from a short list, with its own price per m².
   // Multi-view rows take the view that sets the price, and a note that only named
   // a view ("Side Sea View") becomes that view. Any other note is left alone, and

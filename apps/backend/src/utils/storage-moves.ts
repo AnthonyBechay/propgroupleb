@@ -1,5 +1,6 @@
 /**
- * Where files moved by the storage migration went (scripts/storage-migrate.ts).
+ * Where files moved by the December 2026 storage migration went (the one-off
+ * script that did it, scripts/storage-migrate.ts, is in git history).
  *
  * The migration rewrites every database row, but old links live on outside
  * it: messages already sent on WhatsApp, search engines, other people's

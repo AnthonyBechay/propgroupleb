@@ -73,18 +73,17 @@ services:
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
-      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
-      # R2_PUBLIC_URL — the public base URL for the R2 bucket.
-      # Set to the custom domain: https://assets.propgrouplb.com
-      # When set, new uploads are stored with the custom domain URL in the DB
-      # instead of a backend proxy URL. Also used as fallback by NEXT_PUBLIC_R2_PUBLIC_URL
-      # in the web build if that var is not set explicitly.
-      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
-      # R2_PRIVATE_BUCKET_NAME — optional bucket with NO public domain for chat
-      # media (chats/…), read only through /api/files by signed-in staff. Unset:
-      # chat media stays in R2_BUCKET_NAME (still staff-only through the proxy).
+      # The public bucket, shared with propgrp.com (STORAGE-MIGRATION.md at the
+      # workspace root). The defaults are the live values, so a setting removed
+      # in Coolify can never send uploads back to a deleted bucket.
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-propgroup-data}
+      # R2_PUBLIC_URL — its public domain. New uploads are stored with this URL
+      # in the DB. Also the fallback for NEXT_PUBLIC_R2_PUBLIC_URL in the web build.
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-https://media.propgrouplb.com}
+      # R2_PRIVATE_BUCKET_NAME — bucket with NO public domain for chat media
+      # (chats/…), read only through /api/files by signed-in staff.
       # The R2 token above must be allowed to read and write it.
-      R2_PRIVATE_BUCKET_NAME: ${R2_PRIVATE_BUCKET_NAME:-}
+      R2_PRIVATE_BUCKET_NAME: ${R2_PRIVATE_BUCKET_NAME:-propgroup-data-private}
       # API_URL — public URL of this backend (e.g. https://api.propgrp.com).
       # Used by upload.service.ts as the base for /api/files/* proxy URLs that
       # are stored in the database for uploaded files.
@@ -153,10 +152,10 @@ services:
         # server components read them from process.env at request time.
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
         # Custom R2 domain — falls back to R2_PUBLIC_URL if not set explicitly,
-        # so a single env var (R2_PUBLIC_URL=https://assets.propgrouplb.com) keeps
+        # so a single env var (R2_PUBLIC_URL=https://media.propgrouplb.com) keeps
         # backend + frontend in sync. IMPORTANT: value must be the actual public URL
         # of the bucket. An incorrect value produces site-wide 400 errors on images.
-        # Verify first: curl -I https://assets.propgrouplb.com/<some-known-key>
+        # Verify first: curl -I https://media.propgrouplb.com/_index/README.txt
         NEXT_PUBLIC_R2_PUBLIC_URL: ${NEXT_PUBLIC_R2_PUBLIC_URL:-${R2_PUBLIC_URL:-}}
         # NEXT_PUBLIC_SITE_URL is used in robots.ts, sitemap.ts, and layout.tsx
         # metadataBase. Baking it in at build time ensures static pages (OG tags,

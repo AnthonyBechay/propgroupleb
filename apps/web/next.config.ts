@@ -28,11 +28,8 @@ const imageConfig: NextConfig['images'] = {
       remotePatterns: [
         // Backend image proxy (used when NEXT_PUBLIC_R2_PUBLIC_URL is unset).
         { protocol: 'https', hostname: apiHostname() },
-        // Cloudflare R2 public buckets.
-        { protocol: 'https', hostname: 'pub-*.r2.dev' },
-        // Custom R2 domain fronted by Cloudflare.
-        { protocol: 'https', hostname: 'assets.propgrouplb.com' },
-        // The bucket everything moves into (STORAGE-MIGRATION.md).
+        // The R2 bucket propgroup-data (STORAGE-MIGRATION.md). The old hosts,
+        // assets.propgrouplb.com and pub-*.r2.dev, went with their buckets.
         { protocol: 'https', hostname: 'media.propgrouplb.com' },
       ],
       ...IMAGE_SIZES,

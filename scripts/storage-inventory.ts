@@ -34,11 +34,11 @@
  *   DATABASE_URL                 back-office database (required)
  *   GEORGIA_DATABASE_URL         propgrp.com's database (optional, recommended)
  *   R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
- *   R2_BUCKET_NAME               canonical bucket (default propgroupleb)
- *   LEGACY_BUCKET_NAME           legacy bucket (default propgroup)
+ *   R2_BUCKET_NAME               public bucket (default propgroup-data)
+ *   R2_PRIVATE_BUCKET_NAME       private chat-media bucket (default propgroup-data-private)
  *   LEGACY_R2_ACCESS_KEY_ID / LEGACY_R2_SECRET_ACCESS_KEY
  *                                only if this app's R2 token cannot read the
- *                                legacy bucket (use the propgrp.com app's keys)
+ *                                second bucket
  *   INVENTORY_OUT                output folder (default /tmp/storage-inventory)
  *
  * Flags:
@@ -55,15 +55,18 @@ import path from 'path';
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
-const CANONICAL = process.env.R2_BUCKET_NAME || 'propgroupleb';
-const LEGACY = process.env.LEGACY_BUCKET_NAME || 'propgroup';
+// Written for the December 2026 migration, when the two buckets were the old
+// `propgroupleb` and `propgroup`. Since then: the public bucket and the private
+// chat-media bucket. ("LEGACY" below just means the second bucket.)
+const CANONICAL = process.env.R2_BUCKET_NAME || 'propgroup-data';
+const LEGACY = process.env.R2_PRIVATE_BUCKET_NAME || process.env.LEGACY_BUCKET_NAME || 'propgroup-data-private';
 const OUT = process.env.INVENTORY_OUT || '/tmp/storage-inventory';
 const NO_HEAD = process.argv.includes('--no-head');
 
 /** Public CDN per bucket — used for HEAD checks when a bucket can't be listed. */
 const CDN: Record<string, string> = {
-  [CANONICAL]: 'https://assets.propgrouplb.com',
-  [LEGACY]: 'https://assets.propgrp.com',
+  [CANONICAL]: 'https://media.propgrouplb.com',
+  // the private bucket has no public domain: it can only be listed
 };
 
 /**
@@ -71,9 +74,8 @@ const CDN: Record<string, string> = {
  * reads canonical first and falls back to legacy.
  */
 const HOST_BUCKET: Record<string, string> = {
-  'assets.propgrouplb.com': CANONICAL,
-  'api.propgrouplb.com': CANONICAL,
-  'assets.propgrp.com': LEGACY,
+  'media.propgrouplb.com': CANONICAL,
+  'api.propgrouplb.com': 'either', // public files, or chat media in the private bucket
   'api.propgrp.com': 'either',
 };
 

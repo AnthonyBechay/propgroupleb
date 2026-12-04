@@ -344,7 +344,7 @@ export function mapBuildingToProperty(
     hasElevator: Boolean(pick(building, 'hasElevator')),
     hasCentralAC: Boolean(pick(building, 'hasCentralAC')),
 
-    // Absolute URLs on assets.propgrp.com — no migration, no rewriting.
+    // Absolute URLs on media.propgrouplb.com — passed through untouched.
     images: toArray<string>(pick(building, 'images', 'photos')),
     videoUrl: pick<string>(building, 'videoUrl') ?? null,
     youtubeUrls: toArray<string>(pick(building, 'youtubeUrls', 'videoUrls')),

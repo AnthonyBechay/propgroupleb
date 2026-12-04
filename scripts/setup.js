@@ -55,7 +55,7 @@ async function setup() {
 NEXT_PUBLIC_API_URL=http://localhost:3001
 
 # Cloudflare R2 public bucket URL (optional — enables direct R2 image serving)
-# NEXT_PUBLIC_R2_PUBLIC_URL=https://pub-<id>.r2.dev
+# NEXT_PUBLIC_R2_PUBLIC_URL=https://media.propgrouplb.com
 
 # Site URL (used for canonical links / OG tags)
 NEXT_PUBLIC_SITE_URL=http://localhost:3000

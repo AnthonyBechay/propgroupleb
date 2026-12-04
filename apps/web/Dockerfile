@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 RUN apk add --no-cache bash libc6-compat openssl
 
@@ -41,7 +41,7 @@ ENV NEXT_PUBLIC_META_PIXEL_ID=$NEXT_PUBLIC_META_PIXEL_ID \
 # Build Next.js
 RUN pnpm --filter web run build
 
-# Drop root before runtime. node:20-alpine ships a `node` user (uid 1000)
+# Drop root before runtime. node:22-alpine ships a `node` user (uid 1000)
 # already; we just need the filesystem to be readable+writable by it.
 # Without this, anyone who finds an RCE in the runtime (a Next.js or dep
 # CVE) lands as root and can drop binaries in /tmp + run them — which is

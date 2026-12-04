@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 # Install system dependencies
 # ffmpeg: used to compress uploaded property videos (H.264/AAC, 720p) so we

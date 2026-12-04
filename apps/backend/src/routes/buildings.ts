@@ -320,10 +320,11 @@ router.get(
   '/:id',
   optionalAuthenticateToken,
   asyncHandler(async (req: Request, res: Response) => {
-    const building = await prisma.building.findUnique({
-      where: { id: req.params.id },
-      include: BUILDING_DETAIL_INCLUDE,
-    });
+    const building =
+      (await prisma.building.findUnique({ where: { id: req.params.id }, include: BUILDING_DETAIL_INCLUDE })) ??
+      // An id from before the Georgia import (see Building.previousSlugs). The
+      // response carries the current id and slug, so the page can redirect.
+      (await prisma.building.findFirst({ where: { previousSlugs: { has: req.params.id } }, include: BUILDING_DETAIL_INCLUDE }));
 
     if (!building || (building.visibility === 'HIDDEN' && !isStaff(req))) {
       sendNotFound(res, 'Building');
@@ -332,7 +333,7 @@ router.get(
 
     if (shouldCountView(req)) {
 
-      countBuildingView(req.params.id);
+      countBuildingView(building.id);
 
     }
 
