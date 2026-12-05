@@ -1,4 +1,5 @@
-import { notFound, permanentRedirect } from 'next/navigation'
+import { cache } from 'react'
+import { permanentRedirect, redirect } from 'next/navigation'
 import { resolveListingSlug } from '@/lib/resolve-listing'
 import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
 import type { Listing } from '@/types'
@@ -17,7 +18,8 @@ interface PageProps {
   params: Promise<{ slug: string }>
 }
 
-async function fetchListing(slug: string): Promise<Listing | null> {
+// cache(): the metadata and the page share one lookup per request.
+const fetchListing = cache(async (slug: string): Promise<Listing | null> => {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001')
   try {
     const res = await fetch(`${apiUrl}/api/listings/slug/${encodeURIComponent(slug)}`, {
@@ -30,7 +32,7 @@ async function fetchListing(slug: string): Promise<Listing | null> {
   } catch {
     return null
   }
-}
+})
 
 export async function generateMetadata({ params }: PageProps) {
   const { slug } = await params
@@ -86,12 +88,12 @@ export default async function ListingDetailPage({ params }: PageProps) {
   const { slug } = await params
   const listing = await fetchListing(slug)
   if (!listing) {
-    // A property slug, an old property slug, an id or a PG- code: send the
-    // visitor to that property's listing instead of a 404. Links like these
-    // already went out on WhatsApp.
+    // A property slug, a renamed listing, an id or a PG- code (links like
+    // these went out on WhatsApp): that property's listing. Anything else is
+    // gone, so show the visitor the catalogue (the homepage) instead of a 404.
     const target = await resolveListingSlug(slug)
     if (target && target !== slug) permanentRedirect(`/listings/${target}`)
-    notFound()
+    redirect('/')
   }
   return <ListingDetailView listing={listing} />
 }

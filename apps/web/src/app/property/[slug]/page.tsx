@@ -13,5 +13,5 @@ interface Props {
 export default async function LegacyPropertyPage({ params }: Props) {
   const { slug } = await params
   const target = await resolveListingSlug(slug)
-  redirect(target ? `/listings/${target}` : '/listings')
+  redirect(target ? `/listings/${target}` : '/')
 }

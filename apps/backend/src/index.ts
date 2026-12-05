@@ -110,8 +110,9 @@ app.use(
 const SLOW_MS = 2000;
 // Bots trying /.env, /.git/config, phpinfo.php and the like — hundreds a visit,
 // all 404, and they buried the chat lines in the log. They get one summary
-// line an hour instead of a line each. A 404 under /api that is NOT a probe
-// (a deleted listing's slug) is still logged: that one can be a real bug.
+// line an hour instead of a line each. Any other 404 (an old address Google
+// still crawls, a deleted listing) is normal too: the storefront redirects the
+// visitor, so it is counted in its own hourly line, not logged one by one.
 const PROBE = /\.(env|git|svn|php|aws|ssh|pem|key|ya?ml|tfstate|tfvars|bak|old|swp)\b|proc\/self|\.\.|%2f|wp-|phpinfo|credentials|secrets?\.|service.?account|firebase|docker|terraform|@fs\//i;
 let probes = 0;
 const probeIps = new Map<string, number>();
@@ -121,6 +122,15 @@ setInterval(() => {
   logger.info('Scanner probes refused in the last hour', { count: probes, top });
   probes = 0;
   probeIps.clear();
+}, 60 * 60 * 1000).unref();
+let misses = 0;
+const missPaths = new Map<string, number>();
+setInterval(() => {
+  if (misses === 0) return;
+  const top = [...missPaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, n]) => `${p}×${n}`).join(' ');
+  logger.info('Not found in the last hour', { count: misses, top });
+  misses = 0;
+  missPaths.clear();
 }, 60 * 60 * 1000).unref();
 app.use(
   morgan(
@@ -138,6 +148,12 @@ app.use(
       if (status === 404 && (!url.startsWith('/api/') || res.locals.noRoute || PROBE.test(url))) {
         probes += 1;
         probeIps.set(req.ip ?? '?', (probeIps.get(req.ip ?? '?') ?? 0) + 1);
+        return null;
+      }
+      if (status === 404) {
+        misses += 1;
+        const path = url.split('?')[0].slice(0, 120);
+        if (missPaths.size < 500 || missPaths.has(path)) missPaths.set(path, (missPaths.get(path) ?? 0) + 1);
         return null;
       }
       const line = `${tokens.method(req, res)} ${tokens.url(req, res)}`;

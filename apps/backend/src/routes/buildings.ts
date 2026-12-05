@@ -292,11 +292,14 @@ router.get(
   '/slug/:slug',
   optionalAuthenticateToken,
   asyncHandler(async (req: Request, res: Response) => {
-    const building =
-      (await prisma.building.findUnique({ where: { slug: req.params.slug }, include: BUILDING_DETAIL_INCLUDE })) ??
-      // An address it had before a rename. The response carries the current
-      // slug, so the page can redirect to it.
-      (await prisma.building.findFirst({ where: { previousSlugs: { has: req.params.slug } }, include: BUILDING_DETAIL_INCLUDE }));
+    // One lookup for whatever a storefront link carries: the slug, the id, or
+    // a slug the property had before an admin renamed it. The response carries
+    // the current slug, so the page can redirect to it.
+    const key = req.params.slug;
+    const building = await prisma.building.findFirst({
+      where: { OR: [{ slug: key }, { id: key }, { previousSlugs: { has: key } }] },
+      include: BUILDING_DETAIL_INCLUDE,
+    });
 
     // A hidden property does not exist as far as a visitor is concerned.
     if (!building || (building.visibility === 'HIDDEN' && !isStaff(req))) {
