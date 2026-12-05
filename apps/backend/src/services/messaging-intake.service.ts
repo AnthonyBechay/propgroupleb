@@ -225,26 +225,30 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
     }
   }
 
-  let stored: { id: string };
-  try {
-    stored = await prisma.chatMessage.create({
-      select: { id: true },
-      data: {
-        conversationId: conversation.id,
-        direction: event.direction,
-        externalId: event.messageId,
-        type: event.type,
-        body: event.body.slice(0, 4000),
-        mediaId: event.mediaId ?? null,
-        origin: inbound ? null : event.origin ?? null,
-        sentAt,
-      },
-    });
-  } catch (err: any) {
-    // Two deliveries of the same message raced past the check above.
-    if (err?.code === 'P2002') return null;
-    throw err;
-  }
+  // Insert-if-absent (ON CONFLICT DO NOTHING on the unique externalId). Meta
+  // and YCloud redeliver a message when we answer slowly, and two deliveries
+  // can race past the check above. A plain create() then failed on the unique
+  // index: the code caught it, but Prisma's own logger had already printed a
+  // red "prisma:error Unique constraint failed" for a message that was in
+  // fact stored once and fine. skipDuplicates never raises that error.
+  const { count } = await prisma.chatMessage.createMany({
+    skipDuplicates: true,
+    data: [{
+      conversationId: conversation.id,
+      direction: event.direction,
+      externalId: event.messageId,
+      type: event.type,
+      body: event.body.slice(0, 4000),
+      mediaId: event.mediaId ?? null,
+      origin: inbound ? null : event.origin ?? null,
+      sentAt,
+    }],
+  });
+  if (count === 0) return null; // the other delivery stored it
+  const stored = await prisma.chatMessage.findUniqueOrThrow({
+    where: { externalId: event.messageId },
+    select: { id: true },
+  });
 
   // A client parked as noise or marked lost who writes again is a live lead
   // again — otherwise they would be invisible on the board while talking to us.

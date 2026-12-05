@@ -209,7 +209,7 @@ export async function normaliseCrmData(): Promise<void> {
 
     let added = 0;
     for (const [buildingId, addresses] of legacy) {
-      const b = await prisma.building.findUnique({ where: { id: buildingId }, select: { slug: true, previousSlugs: true } });
+      const b = await prisma.building.findUnique({ where: { id: buildingId }, select: { slug: true, previousSlugs: true, updatedAt: true } });
       if (!b) continue;
       const fresh: string[] = [];
       for (const a of addresses) {
@@ -222,10 +222,74 @@ export async function normaliseCrmData(): Promise<void> {
         if (!owner) fresh.push(a);
       }
       if (fresh.length === 0) continue;
-      await prisma.building.update({ where: { id: buildingId }, data: { previousSlugs: { push: fresh } } });
+      await prisma.building.update({ where: { id: buildingId }, data: { previousSlugs: { push: fresh }, updatedAt: b.updatedAt } });
       added += fresh.length;
     }
     return `${added} old propgrp.com addresses restored across ${legacy.size} buildings`;
+  });
+
+  // More addresses from the propgrp.com logs (2026-12-04/05): SEO slugs those
+  // projects had before Georgia renamed them, matched by name, plus two Lebanese
+  // listings propgrp.com showed before the split (the storefront sends those to
+  // propgrouplb.com through the listing resolver).
+  await once('georgia_legacy_addresses_v2', async () => {
+    const BUILDINGS: Array<[string, string[]]> = [
+      ['cmt08cled00583kb8rc2adb05', [ // Royal Tulip Cube
+        'royal-tulip-cube-batumi-batumi-royal-tulip-investment-royal-tulip-batumi-apartments-batumi-real-estate-royal-tulip-cube-royal-tulip-cube-georgia-property',
+      ]],
+      ['cmt08clgs00653kb87zuwl52y', [ // Novotel Living
+        'invest-novotel-batumi-batumi-luxury-investment-novotel-living-batumi-sea-view-apartments-batumi-batumi-invest-profit',
+      ]],
+      ['cmt08cl4m001k3kb8pd8u42ew', ['invest-in-bluesky-tower-smart-returns-by-design']],
+      ['cmt08clt100aq3kb81wst60he', ['oxy-resi']], // OXY Residence
+      ['cmt08clbf00423kb8ypc67jmb', [ // Archi Ramada
+        'invest-in-archi-ramada-batumi-by-wyndham-luxury-turnkey-hotel-suites-with-stunning-sea-views-offering-9-10-roi-and-flexible-payment-plans-delivery-january-2027-contact-961-71-9',
+      ]],
+      ['cmt08cla8003k3kb8knmjdpfh', ['royal-tulip-oval-apartments-batumi']],
+    ];
+    const LISTINGS: Array<[string, string[]]> = [
+      ['cmqjrwt7p0066q1f1w1l1qkd5', ['sea-view-apartment-for-sale-new-halat-lebanon-i-prefer-this-response']],
+      ['cmqxr58l4007j690khnw2ev07', ['\u{1F332}-land-for-sale-salima-baabda']], // 🌲, as Express decodes it
+    ];
+
+    let added = 0;
+    for (const [id, addresses] of BUILDINGS) {
+      const b = await prisma.building.findUnique({ where: { id }, select: { slug: true, previousSlugs: true, updatedAt: true } });
+      if (!b) continue;
+      const fresh: string[] = [];
+      for (const a of addresses) {
+        if (a === b.slug || b.previousSlugs.includes(a)) continue;
+        const owner = await prisma.building.findFirst({
+          where: { id: { not: id }, OR: [{ id: a }, { slug: a }, { previousSlugs: { has: a } }] },
+          select: { id: true },
+        });
+        if (!owner) fresh.push(a);
+      }
+      if (fresh.length) {
+        // Keep updatedAt: an old address is not an edit, and the storefronts sort on it.
+        await prisma.building.update({ where: { id }, data: { previousSlugs: { push: fresh }, updatedAt: b.updatedAt } });
+        added += fresh.length;
+      }
+    }
+    for (const [id, addresses] of LISTINGS) {
+      const l = await prisma.listing.findUnique({ where: { id }, select: { slug: true, previousSlugs: true, updatedAt: true } });
+      if (!l) continue;
+      const fresh: string[] = [];
+      for (const a of addresses) {
+        if (a === l.slug || l.previousSlugs.includes(a)) continue;
+        const owner = await prisma.listing.findFirst({
+          where: { id: { not: id }, OR: [{ slug: a }, { previousSlugs: { has: a } }] },
+          select: { id: true },
+        });
+        if (!owner) fresh.push(a);
+      }
+      if (fresh.length) {
+        // Keep updatedAt: an old address is not an edit, and the storefronts sort on it.
+        await prisma.listing.update({ where: { id }, data: { previousSlugs: { push: fresh }, updatedAt: l.updatedAt } });
+        added += fresh.length;
+      }
+    }
+    return `${added} more old propgrp.com addresses restored`;
   });
 
   // A finish now has one view from a short list, with its own price per m².
