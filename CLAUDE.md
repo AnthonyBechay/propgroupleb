@@ -678,7 +678,10 @@ Bedrooms aren't scored for investors or international stock.
   back over the list for a frame.
   iOS shows a black screen while it starts a Home Screen app unless a launch
   image matches the screen size exactly: `public/splash/launch-<w>x<h>.png`,
-  listed in `admin/inbox/layout.tsx`. A new iPhone size needs a new image there.
+  listed in `admin/inbox/layout.tsx`, which also needs the
+  `apple-mobile-web-app-capable` meta (Next only writes the generic one). A new
+  iPhone size needs a new image there. AdminLayoutClient's loading screen draws
+  the same logo, so the hand-over is seamless — keep the two in step.
 - **`parsePagination` caps a page at 100.** Asking for `limit=500` silently
   returns 100. `CrmScreen` walks the pages of `/api/crm` (up to 500), opens a
   client that is not in its list by id, and the New deal picker also searches

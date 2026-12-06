@@ -24,6 +24,9 @@ export const metadata: Metadata = {
   manifest: '/inbox.webmanifest',
   appleWebApp: { capable: true, title: 'Inbox', statusBarStyle: 'default', startupImage },
   robots: { index: false, follow: false },
+  // Next writes only the generic mobile-web-app-capable now. iOS still looks for
+  // its own name before it uses the launch images above, and shows black without it.
+  other: { 'apple-mobile-web-app-capable': 'yes' },
 }
 
 export const viewport: Viewport = {

@@ -54,12 +54,20 @@ export function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const allowed = !!user && user.isActive && !user.bannedAt && canAccessAdminPath(user.role, pathname)
 
   if (loading || !allowed) {
+    // The same picture as the iPhone app's launch image (public/splash, made
+    // from this icon at 42% of the screen's width, centred on white), so a
+    // cold start reads as one logo screen and then the page. It also gives
+    // WebKit something to paint: with only a line of text it waits for every
+    // script before drawing anything, and the app sat on a blank white screen.
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-6">
-        <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin text-zinc-800 mx-auto mb-4" />
-          <p className="text-slate-500">{loading ? 'Loading…' : 'Redirecting…'}</p>
-        </div>
+      <div className="fixed inset-0 flex items-center justify-center bg-white">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icon-512x512.png" alt="PropGroup" width={512} height={512} className="w-[42vw] max-w-[220px] h-auto" />
+        {!loading && (
+          <p className="absolute bottom-[20%] inset-x-0 flex items-center justify-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" /> Redirecting…
+          </p>
+        )}
       </div>
     )
   }
