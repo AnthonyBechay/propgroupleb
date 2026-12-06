@@ -418,6 +418,14 @@ also clears a ping that had come due. Sort's **Owners** tab (admins only,
 `GET /pipeline/sort/submissions`) walks PENDING owner submissions: start review
 (IN_REVIEW) or reject; pricing and publishing stay on `/admin/submissions`
 (`?open=<id>` expands one). The Sort badge counts both.
+Sort's **Planned** tab (`GET /pipeline/sort/planned?since=<phone midnight>`)
+reads decisions back from the database, never from page state: *Done today*
+from `AdminAuditLog` (PIPELINE_ACTION, LOG_LEAD_CONTACT, INBOX_REPLY, and
+CREATE_OPPORTUNITY past SHARED; one line per person per kind, with who did
+it), *Ping later* = open leads with a future `nextContactAt` grouped by day,
+*On hold* = `holdAt` set. Keep the audit action names stable: renaming one
+drops it from this list. Swipe in Sort counts only a clearly sideways swipe
+(|dx| ≥ 90, |dy| ≤ 50) that does not start on `[data-noswipe]`, a field or media.
 
 **Active, not "open".** `utils/client-activity.ts` (`activeClientWhere`) is the
 one definition of a client in play: a live deal, a chat or logged contact in

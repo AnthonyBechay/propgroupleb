@@ -353,6 +353,107 @@ router.get(
   })
 );
 
+// GET /api/crm/pipeline/sort/planned?since=<ISO> — what Sort has decided, read
+// back from the database: who is snoozed until when (and why), who is on hold,
+// and every decision since `since` (the phone's own midnight) from the audit
+// log, so the list survives closing the app and shows what colleagues did too.
+const DONE_ACTIONS = ['PIPELINE_ACTION', 'LOG_LEAD_CONTACT', 'INBOX_REPLY', 'CREATE_OPPORTUNITY'];
+const OPEN_STATUSES = { notIn: ['WON', 'LOST', 'ARCHIVED'] as never };
+
+function doneLabel(action: string, d: Record<string, unknown>): string | null {
+  if (action === 'PIPELINE_ACTION') {
+    const days = Number(d.days) || 7;
+    switch (d.action) {
+      case 'ping_later': return `Ping in ${days === 30 ? 'a month' : days === 7 ? 'a week' : `${days} days`}`;
+      case 'hold': return d.kind === 'PARKED' ? 'Parked' : 'Checking for them';
+      case 'unhold': return 'Taken off hold';
+      case 'noise': return 'Noise';
+      case 'not_interested': return 'Not interested';
+      case 'quiet': return 'Gone quiet';
+      default: return null;
+    }
+  }
+  if (action === 'LOG_LEAD_CONTACT') return d.channel === 'CALL' ? 'Called' : 'Contact logged';
+  if (action === 'INBOX_REPLY') return 'Replied';
+  if (action === 'CREATE_OPPORTUNITY') {
+    // Shortlisting and sending details are not decisions; booking is.
+    if (d.stage === 'SUGGESTED' || d.stage === 'SHARED') return null;
+    return d.stage === 'VIEWING_BOOKED' ? 'Viewing / meeting booked' : 'Deal started';
+  }
+  return null;
+}
+
+router.get(
+  '/sort/planned',
+  asyncHandler(async (req: Request, res: Response) => {
+    const now = new Date();
+    const asked = new Date(String(req.query.since ?? ''));
+    const floor = new Date(now.getTime() - 7 * DAY_MS);
+    const since = Number.isNaN(asked.getTime()) ? new Date(now.getTime() - DAY_MS) : asked < floor ? floor : asked;
+
+    const leadSelect = { id: true, name: true, market: true, phone: true, whatsapp: true } as const;
+    const [later, held, logs] = await Promise.all([
+      prisma.lead.findMany({
+        where: { status: OPEN_STATUSES, nextContactAt: { gt: now } },
+        orderBy: { nextContactAt: 'asc' },
+        take: 300,
+        select: { ...leadSelect, nextContactAt: true, nextContactNote: true },
+      }),
+      prisma.lead.findMany({
+        where: { status: OPEN_STATUSES, holdAt: { not: null } },
+        orderBy: { holdAt: 'asc' },
+        take: 300,
+        select: { ...leadSelect, holdAt: true, holdKind: true, holdNote: true },
+      }),
+      prisma.adminAuditLog.findMany({
+        where: { action: { in: DONE_ACTIONS }, createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' },
+        take: 400,
+        select: {
+          action: true, targetId: true, details: true, createdAt: true,
+          admin: { select: { firstName: true, lastName: true, email: true } },
+        },
+      }),
+    ]);
+
+    // A reply is logged against the conversation; the list is about people.
+    const convIds = logs.filter((l) => l.action === 'INBOX_REPLY' && l.targetId).map((l) => l.targetId as string);
+    const convs = convIds.length
+      ? await prisma.conversation.findMany({ where: { id: { in: convIds } }, select: { id: true, leadId: true } })
+      : [];
+    const leadOfConv = new Map(convs.map((c) => [c.id, c.leadId]));
+
+    const rows = logs
+      .map((l) => {
+        const leadId = l.action === 'INBOX_REPLY' ? leadOfConv.get(l.targetId ?? '') ?? null : l.targetId;
+        const label = doneLabel(l.action, (l.details ?? {}) as Record<string, unknown>);
+        const by = [l.admin?.firstName, l.admin?.lastName].filter(Boolean).join(' ') || l.admin?.email || null;
+        return leadId && label ? { leadId, label, at: l.createdAt, by } : null;
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    // Ten replies to one person are one line: the newest of each kind.
+    const seen = new Set<string>();
+    const done = rows.filter((r) => {
+      const key = `${r.leadId}:${r.label}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const names = done.length
+      ? await prisma.lead.findMany({ where: { id: { in: [...new Set(done.map((d) => d.leadId))] } }, select: { id: true, name: true, market: true } })
+      : [];
+    const nameOf = new Map(names.map((n) => [n.id, n]));
+
+    sendSuccess(res, {
+      done: done
+        .filter((d) => nameOf.has(d.leadId))
+        .map((d) => ({ ...d, name: nameOf.get(d.leadId)!.name, market: nameOf.get(d.leadId)!.market })),
+      later: later.map((l) => ({ id: l.id, name: l.name, market: l.market, phone: l.phone ?? l.whatsapp, at: l.nextContactAt, note: l.nextContactNote })),
+      hold: held.map((l) => ({ id: l.id, name: l.name, market: l.market, phone: l.phone ?? l.whatsapp, at: l.holdAt, kind: l.holdKind === 'PARKED' ? 'PARKED' : 'CHECKING', note: l.holdNote })),
+    });
+  })
+);
+
 // GET /api/crm/pipeline/sort/count — the menu badge: people, plus owner
 // submissions for whoever can review them
 router.get(

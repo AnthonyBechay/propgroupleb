@@ -10,7 +10,7 @@ import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/toast'
 import { BookViewingModal } from './BookViewingModal'
 import { LeadDrawer } from './LeadDrawer'
-import { MARKET_META, TYPE_LABELS, intentsOf, stageLabel, type Lead, type PipelineClient } from './types'
+import { MARKET_META, TYPE_LABELS, intentsOf, stageLabel, type Lead, type LeadMarket, type PipelineClient } from './types'
 
 /**
  * Sort — clean the backlog one person at a time.
@@ -178,7 +178,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
   const pending = useRef<{ client: SortClient; body: Record<string, unknown>; timer: ReturnType<typeof setTimeout> } | null>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
   const replyBox = useRef<HTMLTextAreaElement>(null)
-  const touchX = useRef<number | null>(null)
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
 
   const current = queue?.[index] ?? null
 
@@ -503,14 +503,25 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
           {/* The person and their chat */}
           <section
             className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white"
-            onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? null }}
+            // Swipe left: next person; right: previous. Only a clearly sideways
+            // swipe counts, and never one that starts on the details line (it
+            // scrolls sideways itself), the reply box or a voice note.
+            onTouchStart={(e) => {
+              const t = e.touches[0]
+              const target = e.target as HTMLElement
+              touchStart.current = t && !target.closest('[data-noswipe], textarea, input, audio, video')
+                ? { x: t.clientX, y: t.clientY } : null
+            }}
             onTouchEnd={(e) => {
-              const start = touchX.current
-              touchX.current = null
-              const end = e.changedTouches[0]?.clientX
-              if (start == null || end == null) return
-              if (start - end > 80) skip()
-              else if (end - start > 80) back()
+              const start = touchStart.current
+              touchStart.current = null
+              const t = e.changedTouches[0]
+              if (!start || !t) return
+              const dx = t.clientX - start.x
+              const dy = t.clientY - start.y
+              if (Math.abs(dx) < 90 || Math.abs(dy) > 50) return
+              if (dx < 0) skip()
+              else back()
             }}
           >
             <header className={`border-b border-slate-100 px-3 py-2 lg:px-4 lg:py-3 ${current.flag ? 'bg-red-50' : ''}`}>
@@ -544,7 +555,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               </div>
               {chips.length > 0 && (
                 // One swipeable line on a phone; wraps on a desktop.
-                <div className="mt-1.5 flex gap-1.5 overflow-x-auto lg:mt-2 lg:flex-wrap lg:overflow-visible">
+                <div data-noswipe className="mt-1.5 flex gap-1.5 overflow-x-auto lg:mt-2 lg:flex-wrap lg:overflow-visible">
                   {chips.map((c) => <span key={c} className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{c}</span>)}
                 </div>
               )}
@@ -866,7 +877,7 @@ interface Submission {
  */
 export function SortView() {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
-  const [tab, setTab] = useState<'people' | 'owners'>('people')
+  const [tab, setTab] = useState<'people' | 'planned' | 'owners'>('people')
   const [owners, setOwners] = useState<Submission[] | null>(null)
 
   const loadOwners = useCallback(async () => {
@@ -879,21 +890,199 @@ export function SortView() {
   }, [apiUrl])
   useEffect(() => { void loadOwners() }, [loadOwners])
 
-  const showOwners = tab === 'owners' || (owners?.length ?? 0) > 0
-  const switcher = showOwners ? (
+  const tabBtn = (key: typeof tab, label: string, n?: number) => (
+    <button
+      key={key}
+      onClick={() => setTab(key)}
+      className={`min-h-8 rounded-md px-2.5 sm:px-3 ${tab === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+    >
+      {label}{n ? <span className={tab === key ? ' text-white/70' : ' text-slate-400'}> {n}</span> : null}
+    </button>
+  )
+  const switcher = (
     <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
-      <button onClick={() => setTab('people')} className={`min-h-8 rounded-md px-3 ${tab === 'people' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
-        People
-      </button>
-      <button onClick={() => setTab('owners')} className={`min-h-8 rounded-md px-3 ${tab === 'owners' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
-        Owners {owners?.length ? <span className={tab === 'owners' ? 'text-white/70' : 'text-slate-400'}>{owners.length}</span> : null}
-      </button>
+      {tabBtn('people', 'People')}
+      {tabBtn('planned', 'Planned')}
+      {(tab === 'owners' || (owners?.length ?? 0) > 0) && tabBtn('owners', 'Owners', owners?.length)}
     </div>
-  ) : null
+  )
 
+  if (tab === 'planned') return <PlannedView switcher={switcher} />
   return tab === 'people'
     ? <PeopleSort switcher={switcher} />
     : <OwnerSort switcher={switcher} owners={owners} setOwners={setOwners} reload={loadOwners} />
+}
+
+// ── Planned ───────────────────────────────────────────────────────────────────
+
+interface PlannedRow { id: string; name: string; market: LeadMarket; phone: string | null; at: string; note: string | null }
+interface Planned {
+  done: Array<{ leadId: string; name: string; market: LeadMarket; label: string; at: string; by: string | null }>
+  later: PlannedRow[]
+  hold: Array<PlannedRow & { kind: 'CHECKING' | 'PARKED' }>
+}
+
+/** "Today", "Tomorrow", "Thu 12 Dec". */
+const dayName = (iso: string) => {
+  const d = new Date(iso)
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((start(d) - start(new Date())) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+/**
+ * What Sort has decided, read back from the database: what was done today
+ * (by anyone, from the audit log), who comes back on which day and why, and
+ * who is on hold. So a decision is never just "gone from the queue".
+ */
+function PlannedView({ switcher }: { switcher: React.ReactNode }) {
+  const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
+  const [data, setData] = useState<Planned | null>(null)
+  const [error, setError] = useState(false)
+  const [section, setSection] = useState<'done' | 'later' | 'hold'>('later')
+
+  const load = useCallback(async () => {
+    setError(false)
+    const midnight = new Date()
+    midnight.setHours(0, 0, 0, 0)
+    try {
+      const res = await fetch(`${apiUrl}/api/crm/pipeline/sort/planned?since=${encodeURIComponent(midnight.toISOString())}`, {
+        credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+      })
+      if (!res.ok) throw new Error()
+      setData((await res.json()).data)
+    } catch {
+      setError(true)
+    }
+  }, [apiUrl])
+  // Again a moment later: a decision made just before switching here is still
+  // on its way to the server when this first read goes out.
+  useEffect(() => {
+    void load()
+    const t = setTimeout(() => { void load() }, 2500)
+    return () => clearTimeout(t)
+  }, [load])
+
+  // Pings grouped by the day they come back.
+  const days: Array<[string, PlannedRow[]]> = []
+  for (const row of data?.later ?? []) {
+    const name = dayName(row.at)
+    const last = days[days.length - 1]
+    if (last && last[0] === name) last[1].push(row)
+    else days.push([name, [row]])
+  }
+
+  const tabs: Array<[typeof section, string, number]> = [
+    ['done', 'Done today', data?.done.length ?? 0],
+    ['later', 'Ping later', data?.later.length ?? 0],
+    ['hold', 'On hold', data?.hold.length ?? 0],
+  ]
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-3 pb-[env(safe-area-inset-bottom)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto flex items-center gap-3">
+          <h1 className="text-lg font-semibold text-slate-900">Sort</h1>
+          {switcher}
+        </div>
+        <button onClick={() => void load()} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50">
+          Refresh
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-1.5">
+        {tabs.map(([key, label, n]) => (
+          <button
+            key={key}
+            onClick={() => setSection(key)}
+            className={`flex min-h-14 flex-col items-center justify-center rounded-lg border text-sm font-medium ${
+              section === key ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            <span className="text-lg leading-tight">{data ? n : '–'}</span>
+            <span className={`text-[11px] ${section === key ? 'text-white/70' : 'text-slate-500'}`}>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          Could not load. <button className="underline" onClick={() => void load()}>Try again</button>
+        </div>
+      ) : !data ? (
+        <div className="flex justify-center py-16 text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+      ) : section === 'done' ? (
+        data.done.length === 0 ? <Empty text="Nothing decided yet today." /> : (
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {data.done.map((d) => (
+              <PlannedItem
+                key={`${d.leadId}:${d.label}`}
+                id={d.leadId} name={d.name} market={d.market}
+                right={new Date(d.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                line={`${d.label}${d.by ? ` · ${d.by}` : ''}`}
+              />
+            ))}
+          </ul>
+        )
+      ) : section === 'later' ? (
+        days.length === 0 ? <Empty text="Nobody is waiting for a ping." /> : (
+          <div className="space-y-3">
+            {days.map(([day, rows]) => (
+              <div key={day}>
+                <p className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{day} <span className="font-normal">· {rows.length}</span></p>
+                <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  {rows.map((r) => (
+                    <PlannedItem key={r.id} id={r.id} name={r.name} market={r.market} phone={r.phone}
+                      right={new Date(r.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                      line={r.note || 'No note'} />
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <p className="px-1 text-xs text-slate-500">Each comes back to People on its day. A message from them brings them back sooner.</p>
+          </div>
+        )
+      ) : (
+        data.hold.length === 0 ? <Empty text="Nobody is on hold." /> : (
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {data.hold.map((r) => (
+              <PlannedItem key={r.id} id={r.id} name={r.name} market={r.market} phone={r.phone}
+                right={`since ${dayName(r.at)}`}
+                line={`${r.kind === 'PARKED' ? 'Parked' : 'Checking for them'}${r.note ? `: ${r.note}` : ''}`} />
+            ))}
+          </ul>
+        )
+      )}
+    </div>
+  )
+}
+
+function Empty({ text }: { text: string }) {
+  return <p className="rounded-xl border border-dashed border-slate-200 bg-white py-12 text-center text-sm text-slate-500">{text}</p>
+}
+
+function PlannedItem({
+  id, name, market, line, right, phone,
+}: { id: string; name: string; market: LeadMarket; line: string; right: string; phone?: string | null }) {
+  return (
+    <li className="flex items-center gap-2 px-3">
+      <Link href={`/admin/clients?lead=${id}`} className="flex min-h-14 min-w-0 flex-1 flex-col justify-center py-2">
+        <span className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
+          <span className="truncate">{name}</span>
+          <span className="shrink-0 text-xs">{MARKET_META[market].label.split(' ')[0]}</span>
+        </span>
+        <span className="truncate text-xs text-slate-500">{line}</span>
+      </Link>
+      <span className="shrink-0 text-xs text-slate-400">{right}</span>
+      {phone && (
+        <a href={`tel:${dial(phone)}`} aria-label={`Call ${name}`} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100">
+          <Phone className="h-4 w-4" />
+        </a>
+      )}
+    </li>
+  )
 }
 
 function OwnerSort({
