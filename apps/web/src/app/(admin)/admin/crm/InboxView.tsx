@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Loader2, MessageCircle, Instagram, Send, ArrowLeft, UserPlus, User,
   Bot, Megaphone, Inbox, Smartphone, Link2, X, Building2, Search, Archive, ArchiveRestore, Trash2, MoreVertical, LayoutGrid, ArrowDown, WifiOff,
@@ -17,6 +18,7 @@ import type { LeadType } from './types'
 import { PushToggle, registerInboxWorker } from './PushToggle'
 import { reportProblem, watchForProblems } from '@/lib/utils/client-problems'
 import { isIosHomeScreenApp } from '@/lib/utils/ios-app'
+import { clearInboxSnapshots, readChatSnapshot, readThreadsSnapshot, saveChatSnapshot, saveThreadsSnapshot } from '@/lib/utils/inbox-snapshot'
 
 /**
  * WhatsApp and Instagram threads, mirrored from the phone.
@@ -218,7 +220,8 @@ export function InboxView({
   onChanged: () => void
 }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
-  const [threads, setThreads] = useState<Thread[] | null>(null)
+  // Opens on the list as it was last time (see inbox-snapshot), then the real one.
+  const [threads, setThreads] = useState<Thread[] | null>(() => (typeof window === 'undefined' ? null : readThreadsSnapshot<Thread>()))
   const [openId, setOpenId] = useState<string | null>(null)
   // Which chat is open right now, for an answer that arrives after it was left.
   const openRef = useRef<string | null>(null)
@@ -425,6 +428,7 @@ export function InboxView({
     try {
       if (Date.now() - Number(sessionStorage.getItem('inboxSignedOutAt') ?? 0) < 60_000) return
       sessionStorage.setItem('inboxSignedOutAt', String(Date.now()))
+      clearInboxSnapshots()
     } catch {
       return
     }
@@ -447,6 +451,8 @@ export function InboxView({
       if (seq !== threadsSeq.current) return
       setOffline(false)
       setThreads((t) => data ?? t ?? [])
+      // Only the plain list is what the app should open on.
+      if (data && !needle && filter === 'all') saveThreadsSnapshot(data)
     } catch {
       // No signal, or the phone has only just woken the app. The next poll tries again.
       if (seq !== threadsSeq.current) return
@@ -481,6 +487,7 @@ export function InboxView({
     if (data) {
       detailCache.current.delete(id)
       detailCache.current.set(id, data)
+      saveChatSnapshot(id, data)
       if (detailCache.current.size > CACHED_THREADS) {
         detailCache.current.delete(detailCache.current.keys().next().value as string)
       }
@@ -628,9 +635,11 @@ export function InboxView({
       pane.style.transition = 'transform 180ms ease-out'
       pane.style.transform = done ? 'translateX(100%)' : 'translateX(0)'
       setTimeout(() => {
-        if (done) closeThread()
-        // Once closed the pane is hidden, so putting it back is not seen.
-        requestAnimationFrame(reset)
+        if (!done) { reset(); return }
+        // Closed synchronously: React would otherwise hide the pane a frame or
+        // two after the reset below, and the chat flashed back over the list.
+        flushSync(closeThread)
+        reset()
       }, 180)
     }
     pane.addEventListener('touchstart', onStart, { passive: true })
@@ -676,7 +685,7 @@ export function InboxView({
   }, [openId, isPhone, shellReady])
 
   useEffect(() => {
-    setDetail(openId ? detailCache.current.get(openId) ?? null : null)
+    setDetail(openId ? detailCache.current.get(openId) ?? readChatSnapshot<ThreadDetail>(openId) ?? null : null)
     setDetailFailed(false)
     setDraft(openId ? readDraft(openId) : '')
     pinned.current = true

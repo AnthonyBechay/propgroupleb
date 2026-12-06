@@ -669,6 +669,13 @@ Bedrooms aren't scored for investors or international stock.
   (the menu has the pages). Properties folds its filters behind a Filters button.
   The client card's header scrolls away on a phone and only its tab bar (with a
   close button) stays pinned.
+- **The Inbox app opens on what it had last time.** `lib/utils/inbox-snapshot.ts`
+  keeps the chat list and the last 6 chats in `localStorage`, and AuthContext
+  remembers the signed-in user (`pg-auth:user`), so a cold start draws at once
+  while `/me` and the list refresh behind it. Both are wiped when the user
+  becomes null (sign-out, or `/me` says nobody). A swipe that closes the chat
+  must close it with `flushSync` before resetting the drag, or the chat flashes
+  back over the list for a frame.
 - **`parsePagination` caps a page at 100.** Asking for `limit=500` silently
   returns 100. `CrmScreen` walks the pages of `/api/crm` (up to 500), opens a
   client that is not in its list by id, and the New deal picker also searches

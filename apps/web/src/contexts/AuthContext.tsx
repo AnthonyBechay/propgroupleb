@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { apiClient } from '@/lib/api/client'
 import { ApiResponse, User } from '@/lib/types/api'
+import { clearInboxSnapshots } from '@/lib/utils/inbox-snapshot'
 
 /**
  * CRM_MANAGER runs the CRM but never sees the office's commission — the API
@@ -61,6 +62,21 @@ function toAuthUser(u: User): AuthUser {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// Who was signed in last time, so a reopened app can draw at once instead of
+// waiting on /me. The server still decides: every API call checks the cookie,
+// and /me's answer replaces this a moment later (signed out → login page).
+const USER_KEY = 'pg-auth:user'
+function readCachedUser(): AuthUser | null {
+  try {
+    const raw = window.localStorage.getItem(USER_KEY)
+    if (!raw) return null
+    const u = JSON.parse(raw) as AuthUser
+    return u && u.id && u.role ? u : null
+  } catch {
+    return null
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
@@ -70,8 +86,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // the freshly authenticated state with a stale "logged out" result.
   const authActionTaken = useRef(false)
 
+  // Keep the remembered user in step. Signing out (or /me saying nobody) also
+  // wipes the inbox kept on the phone for a fast start.
+  useEffect(() => {
+    if (loading) return
+    try {
+      if (user) window.localStorage.setItem(USER_KEY, JSON.stringify(user))
+      else { window.localStorage.removeItem(USER_KEY); clearInboxSnapshots() }
+    } catch { /* storage blocked: every start just waits for /me */ }
+  }, [user, loading])
+
   useEffect(() => {
     let cancelled = false
+    // Draw as the last known user straight away; /me below confirms or replaces it.
+    const remembered = readCachedUser()
+    if (remembered) { setUser(remembered); setLoading(false) }
 
     // Resolve the initial session. A cold backend (Render/Coolify spin-up) can
     // take well over 5s to answer /me; the old hard 5s timeout treated that as
@@ -107,7 +136,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             continue
           }
           // Out of retries — assume signed out but don't surface a scary error.
-          if (!cancelled && !authActionTaken.current) { setUser(null); setError(null); setLoading(false) }
+          // A remembered user stays: no signal is not "signed out", and the API
+          // still turns away a session that has really ended.
+          if (!cancelled && !authActionTaken.current && !remembered) { setUser(null); setError(null); setLoading(false) }
           else setLoading(false)
         }
       }
