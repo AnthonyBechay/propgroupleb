@@ -676,6 +676,9 @@ Bedrooms aren't scored for investors or international stock.
   becomes null (sign-out, or `/me` says nobody). A swipe that closes the chat
   must close it with `flushSync` before resetting the drag, or the chat flashes
   back over the list for a frame.
+  iOS shows a black screen while it starts a Home Screen app unless a launch
+  image matches the screen size exactly: `public/splash/launch-<w>x<h>.png`,
+  listed in `admin/inbox/layout.tsx`. A new iPhone size needs a new image there.
 - **`parsePagination` caps a page at 100.** Asking for `limit=500` silently
   returns 100. `CrmScreen` walks the pages of `/api/crm` (up to 500), opens a
   client that is not in its list by id, and the New deal picker also searches

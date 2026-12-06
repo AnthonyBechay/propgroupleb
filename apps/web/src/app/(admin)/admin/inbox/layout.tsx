@@ -6,10 +6,23 @@ import type { Metadata, Viewport } from 'next'
  * browser bars. Only this page carries it: "Add to Home Screen" from the public
  * site should stay a bookmark of the site, not an app that opens the back office.
  */
+// What iOS shows while it starts the app, instead of a black screen until the
+// page first paints. iOS uses one only if its size matches the screen exactly,
+// so there is one per iPhone screen: [CSS width, CSS height, pixel ratio].
+// The images are public/splash/launch-<w>x<h>.png (white, logo in the middle).
+const LAUNCH_SCREENS: [number, number, number][] = [
+  [440, 956, 3], [402, 874, 3], [420, 912, 3], [430, 932, 3], [393, 852, 3], [428, 926, 3],
+  [390, 844, 3], [375, 812, 3], [414, 896, 3], [414, 896, 2], [375, 667, 2], [414, 736, 3],
+]
+const startupImage = LAUNCH_SCREENS.map(([w, h, r]) => ({
+  url: `/splash/launch-${w * r}x${h * r}.png`,
+  media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: portrait)`,
+}))
+
 export const metadata: Metadata = {
   title: 'WhatsApp',
   manifest: '/inbox.webmanifest',
-  appleWebApp: { capable: true, title: 'Inbox', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'Inbox', statusBarStyle: 'default', startupImage },
   robots: { index: false, follow: false },
 }
 
