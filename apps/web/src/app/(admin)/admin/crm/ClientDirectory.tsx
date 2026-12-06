@@ -115,7 +115,8 @@ export function ClientDirectory({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grouped, search, need, sort, untapped])
 
-  const sel = 'min-h-11 sm:min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10'
+  // Side by side on a phone, half the width each, rather than a row apiece.
+  const sel = 'max-sm:min-w-0 max-sm:flex-1 min-h-11 sm:min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10'
 
   return (
     <div className="space-y-3">
@@ -139,7 +140,7 @@ export function ClientDirectory({
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
           <p className="flex-1 min-w-[12rem] px-1 text-[11px] text-slate-500">{SHOWS.find((x) => x.key === show)?.hint}</p>
           <select value={need} onChange={(e) => setNeed(e.target.value as Need)} className={sel} aria-label="Needs">
-            <option value="any">Any</option>
+            <option value="any">Any need</option>
             <option value="followup">Follow-up due ({needCounts.followup})</option>
             <option value="feedback">Viewing feedback owed ({needCounts.feedback})</option>
             <option value="options">Needs new options ({needCounts.options})</option>
@@ -229,8 +230,9 @@ function ClientRow({
             {l.flaggedAt && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">Flagged</span>}
           </div>
 
-          <p className="text-sm text-slate-600 mt-0.5">
-            {l.askingFor || l.unitKinds.join(', ') || '—'}
+          {/* Nothing known yet: no line at all, rather than a lone dash. */}
+          <p className="text-sm text-slate-600 mt-0.5 empty:hidden">
+            {l.askingFor || l.unitKinds.join(', ') || null}
             {l.areas.length > 0 && (
               <span className="text-slate-400 inline-flex items-center gap-1 ml-2">
                 <MapPin className="h-3 w-3" />{l.areas.slice(0, 3).join(', ')}

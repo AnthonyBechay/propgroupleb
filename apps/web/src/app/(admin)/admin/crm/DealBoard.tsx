@@ -160,7 +160,23 @@ export function DealBoard({
     ...deals.filter((d) => d.lead.flaggedAt && BOARD_DEAL_COLUMNS.some((c) => c.stages.includes(d.stage))).map((d) => d.lead.id),
   ]).size, [clients, deals])
 
-  const alertCount = useMemo(() => deals.filter((d) => dealAlert(d) !== null).length, [deals])
+  // Only deals on the board: shortlisted properties (picked or sent, nothing
+  // booked) have alerts too, and counting them said "Needs attention 64" over
+  // a board the button then emptied.
+  const alertCount = useMemo(
+    () => deals.filter((d) => BOARD_DEAL_COLUMNS.some((c) => c.stages.includes(d.stage)) && dealAlert(d) !== null).length,
+    [deals],
+  )
+
+  // Phone: never open on an empty column when another has deals in it. Only the
+  // deals list moves this, so a column the user picked by hand stays picked.
+  useEffect(() => {
+    if (focusLeadId) return
+    setMobileColumn((current) => {
+      if (filtered.some((d) => dealColumnOf(d) === current)) return current
+      return BOARD_DEAL_COLUMNS.find((c) => filtered.some((d) => dealColumnOf(d) === c.key))?.key ?? current
+    })
+  }, [filtered, focusLeadId])
 
   // Money at the top, because "where is the business" is the first question the
   // board is opened to answer.
@@ -205,7 +221,7 @@ export function DealBoard({
         </button>
 
         {team.length > 1 && (
-          <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Whose clients">
+          <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-white p-0.5 [&>*]:shrink-0" role="group" aria-label="Whose clients">
             <button
               type="button"
               aria-pressed={who === 'all'}
@@ -238,7 +254,7 @@ export function DealBoard({
           </div>
         )}
 
-        <div className="flex-1" />
+        <div className="flex-1 max-sm:hidden" />
 
         <button
           onClick={onNewDeal}

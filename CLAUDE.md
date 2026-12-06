@@ -662,6 +662,18 @@ Bedrooms aren't scored for investors or international stock.
 - **`overflow-hidden` on a table wrapper clips, it doesn't scroll.** Use
   `pg-scroll-x`, or better, drop columns below a breakpoint and fold what
   matters into the first cell.
+- **The content starts on the first screen.** Deals, Today, Clients and
+  Properties each opened on a phone with a full screen of toolbar, tiles and
+  dropdowns. Below `sm` the CRM toolbar is two rows (search + Add, intent +
+  market as flags); the page switch and spreadsheet buttons are desktop-only
+  (the menu has the pages). Properties folds its filters behind a Filters button.
+  The client card's header scrolls away on a phone and only its tab bar (with a
+  close button) stays pinned.
+- **`parsePagination` caps a page at 100.** Asking for `limit=500` silently
+  returns 100. `CrmScreen` walks the pages of `/api/crm` (up to 500), opens a
+  client that is not in its list by id, and the New deal picker also searches
+  the server. Without that, Today's older clients did not open and "Nobody
+  matches" invited a duplicate.
 - **Touch has no HTML5 drag-and-drop.** The CRM board's drag works on desktop
   only; every card also carries a stage `<select>` below `lg`, and the board
   shows one column at a time there rather than seven 264px columns in a

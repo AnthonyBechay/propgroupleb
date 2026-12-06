@@ -175,7 +175,7 @@ function Attachment({ message }: { message: ChatMessage }) {
   }
   // Nothing downloads until it is played: a long chat holds dozens of these, and
   // iOS restarts a page that runs out of memory — a white screen, to whoever is using it.
-  if (message.type === 'audio') return <audio controls preload="none" src={url} className="max-w-full mb-1" />
+  if (message.type === 'audio') return <audio controls preload="metadata" src={url} className="max-w-full mb-1" />
   if (message.type === 'video') return <video controls preload="none" playsInline src={url} className="rounded-lg max-h-64 max-w-full mb-1" />
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" className="underline block mb-1">
@@ -1004,10 +1004,12 @@ export function InboxView({
       </ul>
       </div>
 
-      {/* Open thread */}
+      {/* Open thread. The white shadow below it covers the strip between the
+          reply box and the keyboard while iOS scrolls the page and the pane's
+          top catches up a frame later; without it the list showed through. */}
       <div
         ref={paneRef}
-        className={`flex-col min-w-0 lg:min-h-0 ${openId ? 'flex fixed inset-x-0 top-0 z-40 h-[100dvh] bg-white pt-[env(safe-area-inset-top)] lg:static lg:z-auto lg:h-auto lg:pt-0' : 'hidden lg:flex'}`}
+        className={`flex-col min-w-0 lg:min-h-0 ${openId ? 'flex fixed inset-x-0 top-0 z-40 h-[100dvh] bg-white shadow-[0_50vh_0_white] pt-[env(safe-area-inset-top)] lg:shadow-none lg:static lg:z-auto lg:h-auto lg:pt-0' : 'hidden lg:flex'}`}
       >
         {!openId ? (
           <div className="flex-1 flex items-center justify-center text-sm text-slate-400">Select a conversation</div>

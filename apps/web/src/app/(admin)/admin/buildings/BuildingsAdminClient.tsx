@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   Archive, ArrowUpDown, Building2, CircleDollarSign, Edit, Eye, EyeOff, Layers,
-  ListChecks, Plus, Star, Tag, Trash2, X,
+  ListChecks, Plus, SlidersHorizontal, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
 import { normalizeFileUrl } from '@/lib/utils/api-url'
@@ -118,6 +118,8 @@ export function BuildingsAdminClient({ initialBuildings }: Props) {
     hidden: buildings.filter((b) => b.visibility === 'HIDDEN').length,
   }), [buildings])
 
+  // Phone only: the dropdowns beyond search and sort stay folded until asked for.
+  const [showFilters, setShowFilters] = useState(false)
   const activeFilters = [
     market !== 'all', sourceFilter !== 'all', kindFilter !== 'all', statusFilter !== 'all',
     visibilityFilter !== 'all', listedFilter !== 'all',
@@ -252,7 +254,13 @@ export function BuildingsAdminClient({ initialBuildings }: Props) {
         }
       />
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      {/* On a phone the four tiles and seven dropdowns filled the first screen
+          before a single property; there they are one line and a Filters button. */}
+      <p className="text-sm text-slate-500 sm:hidden">
+        <strong className="text-slate-900">{stats.total}</strong> properties · <strong className="text-emerald-600">{stats.listed}</strong> on the market · {stats.units} units
+        {stats.hidden ? ` · ${stats.hidden} hidden` : ''}
+      </p>
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 max-sm:hidden">
         <StatCard
           icon={<Building2 className="h-4 w-4" />}
           label="Properties"
@@ -273,32 +281,53 @@ export function BuildingsAdminClient({ initialBuildings }: Props) {
       {/* Filters */}
       <FilterBar>
         <FilterSearch value={search} onChange={setSearch} placeholder="Search a reference, title or city…" />
+        <button
+          type="button"
+          onClick={() => setShowFilters((v) => !v)}
+          aria-expanded={showFilters}
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 sm:hidden"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          {showFilters ? 'Hide filters' : activeFilters > 0 ? `Filters (${activeFilters})` : 'Filters'}
+        </button>
+        <div className={cn(!showFilters && 'max-sm:hidden')}>
         <SelectInput value={market} onChange={(e) => setMarket(e.target.value as MarketScope)}>
           {MARKET_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </SelectInput>
+        </div>
+        <div className={cn(!showFilters && 'max-sm:hidden')}>
         <SelectInput value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
           <option value="all">Any source</option>
           <option value="ADMIN">Posted by us</option>
           <option value="OWNER">Owner submitted</option>
         </SelectInput>
+        </div>
+        <div className={cn(!showFilters && 'max-sm:hidden')}>
         <SelectInput value={visibilityFilter} onChange={(e) => setVisibilityFilter(e.target.value as typeof visibilityFilter)}>
           <option value="all">On website or hidden</option>
           <option value="live">On the website</option>
           <option value="HIDDEN">Hidden</option>
         </SelectInput>
+        </div>
+        <div className={cn(!showFilters && 'max-sm:hidden')}>
         <SelectInput value={listedFilter} onChange={(e) => setListedFilter(e.target.value as typeof listedFilter)}>
           <option value="all">Listed or not</option>
           <option value="listed">Listed for sale / rent</option>
           <option value="unlisted">Not listed</option>
         </SelectInput>
+        </div>
+        <div className={cn(!showFilters && 'max-sm:hidden')}>
         <SelectInput value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
           <option value="all">Any structure</option>
           {Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </SelectInput>
+        </div>
+        <div className={cn(!showFilters && 'max-sm:hidden')}>
         <SelectInput value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="all">Any status</option>
           {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </SelectInput>
+        </div>
         <SelectInput value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>

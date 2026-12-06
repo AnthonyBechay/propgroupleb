@@ -149,7 +149,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     try {
       // The board needs every open lead at once, so we always fetch broadly and
       // narrow client-side — keeps drag-and-drop instant.
-      const p = new URLSearchParams({ limit: '500' })
+      const p = new URLSearchParams({ limit: '100' })
       if (market !== 'all') p.set('market', market)
       if (search.trim()) p.set('search', search.trim())
 
@@ -165,7 +165,27 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         fetch(`${apiUrl}/api/crm/deals?${boardQuery()}`, { credentials: 'include', cache: 'no-store' }),
         fetch(`${apiUrl}/api/crm/pipeline`, { credentials: 'include', cache: 'no-store' }),
       ])
-      if (listRes.ok) setLeads((await listRes.json()).data ?? [])
+      if (listRes.ok) {
+        // The API serves at most 100 a page; this asked for 500 and quietly got
+        // the newest 100, so the Clients page could not list anyone older.
+        // Fetch the remaining pages (up to five in all).
+        const first = await listRes.json()
+        let all: Lead[] = first.data ?? []
+        const pages = Math.min(first.pagination?.pages ?? 1, 5)
+        if (pages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: pages - 1 }, (_, i) => {
+              const pp = new URLSearchParams(p)
+              pp.set('page', String(i + 2))
+              return fetch(`${apiUrl}/api/crm?${pp}`, { credentials: 'include', cache: 'no-store' })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+            }),
+          )
+          for (const r of rest) all = all.concat(r?.data ?? [])
+        }
+        setLeads(all)
+      }
       if (statsRes.ok) setStats((await statsRes.json()).data ?? null)
       if (untappedRes.ok) setUntapped((await untappedRes.json()).data?.counts ?? {})
       if (earnRes?.ok) setEarnings((await earnRes.json()).data ?? null)
@@ -393,13 +413,30 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
   }, [focusLeadId, loading, onBoardPeople, deals, quietIds])
   const onBoardIds = useMemo(() => new Set(onBoardPeople.map((p) => p.id)), [onBoardPeople])
 
-  const openLead = leads.find((l) => l.id === openId) ?? null
+  // The list holds at most 100 clients (the API caps a page there), so anyone
+  // older, like most of Today's "Going cold", is not in it and tapping them
+  // opened nothing. Such a client is loaded on its own.
+  const [fetchedLead, setFetchedLead] = useState<Lead | null>(null)
+  const [refetchLead, setRefetchLead] = useState(0)
+  useEffect(() => {
+    if (!openId || leads.some((l) => l.id === openId)) return
+    let gone = false
+    fetch(`${apiUrl}/api/crm/${openId}`, { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!gone && j?.data) setFetchedLead(j.data) })
+      .catch(() => {})
+    return () => { gone = true }
+  }, [openId, leads, apiUrl, refetchLead])
+  const openLead = leads.find((l) => l.id === openId) ?? (fetchedLead?.id === openId ? fetchedLead : null)
 
   return (
     <div className="space-y-2">
-      {/* Toolbar: search · type · market · view */}
+      {/* Toolbar: search · type · market · view. On a phone it is two rows,
+          search + Add, then intent + market: it used to be five, and the board
+          started below the fold. The page switch and the spreadsheet buttons
+          are left to the menu and the desktop. */}
       <div className="flex gap-2 flex-wrap items-center bg-white border border-slate-200 rounded-xl p-1.5">
-        <div className="relative w-full min-w-[180px] sm:w-auto sm:flex-1">
+        <div className="relative min-w-0 flex-1 basis-40 sm:min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
             value={search}
@@ -417,7 +454,8 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
-          className="min-h-11 sm:min-h-0 sm:h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-base sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+          aria-label="Intent"
+          className="max-sm:order-2 max-sm:min-w-0 max-sm:flex-1 min-h-11 sm:min-h-0 sm:h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-base sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
         >
           <option value="all">Any intent</option>
           <option value="BUYER">Buying</option>
@@ -426,7 +464,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           <option value="LANDLORD">Renting out</option>
         </select>
 
-        <div className="flex gap-1 bg-slate-100 rounded-lg p-1">
+        <div className="max-sm:order-2 flex gap-1 bg-slate-100 rounded-lg p-1">
           {(['all', 'LEBANON', 'INTERNATIONAL'] as const).map((m) => (
             <button
               key={m}
@@ -437,9 +475,15 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
             >
               {/* On the pipeline page: people on the board. On the Clients page: active clients
                   (something happening in the last 30 days), not every record never closed. */}
-              {mode === 'pipeline'
-                ? m === 'all' ? `All (${boardCounts.all})` : `${MARKET_META[m].label} (${boardCounts[m]})`
-                : m === 'all' ? `All (${stats?.activeLeads ?? stats?.openLeads ?? 0})` : `${MARKET_META[m].label} (${(stats?.activeByMarket ?? stats?.byMarket)?.[m] ?? 0})`}
+              {(() => {
+                const count = mode === 'pipeline'
+                  ? boardCounts[m]
+                  : m === 'all' ? stats?.activeLeads ?? stats?.openLeads ?? 0 : (stats?.activeByMarket ?? stats?.byMarket)?.[m] ?? 0
+                if (m === 'all') return `All (${count})`
+                // A phone shows the flag alone: the full names pushed the row to wrap.
+                const [flag, ...name] = MARKET_META[m].label.split(' ')
+                return <>{flag}<span className="max-sm:hidden"> {name.join(' ')}</span> ({count})</>
+              })()}
             </button>
           ))}
         </div>
@@ -447,7 +491,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         {/* The client list is its own page now; it has no board views. */}
         {mode === 'pipeline' && (
         // Scrolls sideways on a narrow phone rather than cutting "Board" off.
-        <div className="flex gap-1 bg-slate-100 rounded-lg p-1 max-w-full overflow-x-auto [&>*]:shrink-0">
+        <div className="max-sm:hidden flex gap-1 bg-slate-100 rounded-lg p-1 max-w-full overflow-x-auto [&>*]:shrink-0">
           {/* Today and Deals are separate pages (each its own menu entry); these
               are the way between them. */}
           <Link
@@ -483,13 +527,13 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
 
         {/* The page's actions sit on the same bar as its filters. They had a
             row to themselves above it. */}
-        <div className="flex items-center gap-1 max-sm:w-full">
+        <div className="max-sm:order-1 flex items-center gap-1">
           <button
             onClick={exportCsv}
             disabled={exporting}
             title="Export clients to a spreadsheet"
             aria-label="Export clients"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50 sm:h-9 sm:w-9"
+            className="max-sm:hidden inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50 sm:h-9 sm:w-9"
           >
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           </button>
@@ -497,15 +541,16 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
             onClick={() => setImporting(true)}
             title="Import clients from a spreadsheet"
             aria-label="Import clients"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 sm:h-9 sm:w-9"
+            className="max-sm:hidden inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 sm:h-9 sm:w-9"
           >
             <Upload className="h-4 w-4" />
           </button>
           <button
             onClick={() => setCreating(true)}
-            className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-medium text-white hover:bg-slate-800 sm:h-9 sm:flex-none"
+            aria-label="Add client"
+            className="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 sm:h-9 sm:px-3.5"
           >
-            <Plus className="h-4 w-4" /> Add client
+            <Plus className="h-4 w-4" /><span className="max-sm:hidden">Add client</span>
           </button>
         </div>
       </div>
@@ -635,7 +680,8 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
               Earned (12mo): <strong>${earnings.totalCommissionUsd.toLocaleString()}</strong>
             </span>
           )}
-          <span className="text-slate-400 self-center">Drag a deal between columns to move it along.</span>
+          {/* Touch has no drag and drop: a phone moves a deal with its stage menu. */}
+          <span className="max-lg:hidden text-slate-400 self-center">Drag a deal between columns to move it along.</span>
         </div>
       )}
 
@@ -686,7 +732,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         <LeadDrawer
           lead={openLead}
           onClose={() => setOpenId(null)}
-          onChanged={load}
+          onChanged={() => { load(); setRefetchLead((n) => n + 1) }}
           onOpenChat={(leadId) => router.push(`/admin/inbox?lead=${leadId}`)}
         />
       )}
@@ -707,6 +753,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       {importing && <ImportModal onClose={() => setImporting(false)} onImported={load} />}
       {pickingClient && (
         <ClientPicker
+          apiUrl={apiUrl}
           leads={leads}
           onClose={() => setPickingClient(false)}
           onPick={(l) => { setPickingClient(false); setBookingStage('VIEWING_BOOKED'); setBookingFor(l) }}
@@ -738,14 +785,34 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
  * friction.
  */
 function ClientPicker({
-  leads, onClose, onPick, onCreate,
+  apiUrl, leads, onClose, onPick, onCreate,
 }: {
+  apiUrl: string
   leads: Lead[]
   onClose: () => void
   onPick: (lead: Lead) => void
   onCreate: (name: string) => void
 }) {
   const [q, setQ] = useState('')
+  // The page's list stops at the newest 100 clients. Anyone older is searched
+  // for on the server too, or "Nobody matches" offered to add an existing
+  // client again as a duplicate.
+  const [found, setFound] = useState<Lead[]>([])
+  const [searching, setSearching] = useState(false)
+  useEffect(() => {
+    const needle = q.trim()
+    if (needle.length < 2) { setFound([]); setSearching(false); return }
+    setSearching(true)
+    let gone = false
+    const t = setTimeout(() => {
+      fetch(`${apiUrl}/api/crm?${new URLSearchParams({ search: needle, limit: '40' })}`, { credentials: 'include', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (!gone) setFound(j?.data ?? []) })
+        .catch(() => {})
+        .finally(() => { if (!gone) setSearching(false) })
+    }, 250)
+    return () => { gone = true; clearTimeout(t) }
+  }, [q, apiUrl])
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const base = needle
@@ -755,8 +822,9 @@ function ClientPicker({
             .some((v) => String(v).toLowerCase().includes(needle))
         )
       : leads
-    return base.slice(0, 40)
-  }, [leads, q])
+    const seen = new Set(base.map((l) => l.id))
+    return [...base, ...found.filter((l) => !seen.has(l.id))].slice(0, 40)
+  }, [leads, q, found])
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-start justify-center p-4 sm:p-10" onClick={onClose}>
@@ -774,7 +842,7 @@ function ClientPicker({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search by name, phone or what they want…"
-            className="mt-2 w-full h-9 px-3 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+            className="mt-2 w-full min-h-11 sm:min-h-0 sm:h-9 px-3 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
           />
         </div>
         <div className="overflow-y-auto p-2 space-y-1">
@@ -805,7 +873,7 @@ function ClientPicker({
             {q.trim() ? `Add “${q.trim()}” as a new client` : 'Add someone new'}
           </button>
 
-          {rows.length === 0 && q.trim() && (
+          {rows.length === 0 && q.trim() && !searching && (
             <p className="text-sm text-slate-500 text-center py-6">Nobody matches “{q.trim()}”.</p>
           )}
         </div>

@@ -448,20 +448,24 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
             <h1 className="text-lg font-semibold text-slate-900">Sort</h1>
             {switcher}
           </div>
-          <p className="text-xs text-slate-500">
-            {queue === null ? 'Loading…' : total === 0 ? 'Nobody waiting on a decision.' : `${total} to sort${doneCount ? ` · ${doneCount} done` : ''}`}
-          </p>
+          {/* On a phone the market picker shares this line: on a row of its own
+              it took the height the chat below needs. */}
+          <div className="flex items-center gap-2">
+            <p className="text-xs text-slate-500">
+              {queue === null ? 'Loading…' : total === 0 ? 'Nobody waiting on a decision.' : `${total} to sort${doneCount ? ` · ${doneCount} done` : ''}`}
+            </p>
+            <select
+              value={market}
+              onChange={(e) => { flush(); setMarket(e.target.value as Market) }}
+              aria-label="Market"
+              className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 sm:hidden"
+            >
+              <option value="ALL">All markets</option>
+              <option value="LEBANON">{MARKET_META.LEBANON.label}</option>
+              <option value="INTERNATIONAL">{MARKET_META.INTERNATIONAL.label}</option>
+            </select>
+          </div>
         </div>
-        <select
-          value={market}
-          onChange={(e) => { flush(); setMarket(e.target.value as Market) }}
-          aria-label="Market"
-          className="min-h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 sm:hidden"
-        >
-          <option value="ALL">All</option>
-          <option value="LEBANON">{MARKET_META.LEBANON.label}</option>
-          <option value="INTERNATIONAL">{MARKET_META.INTERNATIONAL.label}</option>
-        </select>
         <div className="hidden rounded-lg border border-slate-200 bg-white p-0.5 text-sm sm:inline-flex">
           {(['ALL', 'LEBANON', 'INTERNATIONAL'] as Market[]).map((m) => (
             <button
@@ -648,7 +652,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               <PhoneButton icon={SkipForward} label="Skip" onClick={skip} />
               <PhoneButton icon={Clock} label="3 days" onClick={() => decide(DECISIONS[0])} />
               <PhoneButton icon={Clock} label="1 week" onClick={() => decide(DECISIONS[1])} />
-              <PhoneButton danger icon={ThumbsDown} label="Not int." onClick={() => decide(DECISIONS[4])} />
+              <PhoneButton danger icon={ThumbsDown} label="No interest" onClick={() => decide(DECISIONS[4])} />
               <PhoneButton danger icon={Trash2} label="Noise" onClick={() => decide(DECISIONS[5])} />
             </div>
           )}
