@@ -287,6 +287,8 @@ model User {
   // Password reset
   resetToken       String?   @unique
   resetTokenExpiry DateTime?
+  /// Set whenever the password changes; logins issued before it stop working.
+  passwordChangedAt DateTime?
 
   // Ban management
   bannedAt     DateTime?

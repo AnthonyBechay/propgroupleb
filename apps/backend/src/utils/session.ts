@@ -45,6 +45,17 @@ export function clearTokenCookie(res: Response): void {
 }
 
 /**
+ * A login issued before the password last changed is dead. JWT `iat` is in
+ * whole seconds, so compare in seconds: the token handed out in the same
+ * request that changed the password (same second) stays valid.
+ */
+export function isTokenRevoked(iat: number | undefined, passwordChangedAt: Date | null | undefined): boolean {
+  if (!passwordChangedAt) return false;
+  if (!iat) return true;
+  return iat < Math.floor(passwordChangedAt.getTime() / 1000);
+}
+
+/**
  * Slide the session forward when the token is past halfway. Cheap (one sign +
  * one Set-Cookie) and only fires occasionally, so it costs nothing per request.
  */

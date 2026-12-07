@@ -13,7 +13,7 @@ import { sendWelcomeEmail, sendPasswordResetEmail } from '../services/email.serv
 import passport from '../config/passport.js';
 import type { AuthenticatedRequest } from '../types/index.js';
 
-import { createToken, setTokenCookie, clearTokenCookie } from '../utils/session.js';
+import { createToken, setTokenCookie, clearTokenCookie, isTokenRevoked } from '../utils/session.js';
 
 const router: Router = express.Router();
 
@@ -28,9 +28,14 @@ router.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-/** What is stored for a reset token: its SHA-256, hex (the same shape as the token). */
+/**
+ * What is stored for a reset token: `sha256:` + its SHA-256 in hex. The prefix
+ * tells a stored hash from a link issued before hashing (stored raw), and
+ * RESET_TOKEN_RE means a submitted token can never contain it, so a value read
+ * out of the database cannot be replayed as a token.
+ */
 function hashResetToken(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
+  return 'sha256:' + crypto.createHash('sha256').update(token).digest('hex');
 }
 
 // Register
@@ -143,18 +148,18 @@ router.get(
     try {
       const secret = process.env.JWT_SECRET;
       if (!secret) throw new Error('JWT_SECRET not configured');
-      const decoded = jwt.verify(token, secret) as { userId: string };
+      const decoded = jwt.verify(token, secret) as { userId: string; iat?: number };
 
-      const user = await prisma.user.findUnique({
+      const found = await prisma.user.findUnique({
         where: { id: decoded.userId },
-        select: USER_AUTH_SELECT,
+        select: { ...USER_AUTH_SELECT, passwordChangedAt: true },
       });
-
-      if (!user || !user.isActive || user.bannedAt) {
+      if (!found || !found.isActive || found.bannedAt || isTokenRevoked(decoded.iat, found.passwordChangedAt)) {
         sendSuccess(res, null);
         return;
       }
 
+      const { passwordChangedAt: _changedAt, ...user } = found;
       sendSuccess(res, user);
     } catch {
       // Token invalid or expired
@@ -225,6 +230,8 @@ router.put(
       where: { id: authReq.user.id },
       data: {
         password: hashedNew,
+        // Signs out every other device; this one gets a fresh cookie below.
+        passwordChangedAt: new Date(),
         // Burn any reset link still in flight. Someone who changes their
         // password because they suspect a compromise expects exactly that; a
         // live token from an hour ago quietly outranking the new password is
@@ -234,6 +241,7 @@ router.put(
       },
     });
 
+    setTokenCookie(res, createToken(authReq.user.id));
     sendSuccess(res, null, 'Password changed successfully');
   })
 );
@@ -297,7 +305,10 @@ router.post(
 
     const user = await prisma.user.findFirst({
       where: {
-        resetToken: hashResetToken(token),
+        // The raw match accepts links sent before tokens were hashed. They
+        // expire within the hour, so this branch matches nothing after that
+        // and can be dropped in a later release.
+        OR: [{ resetToken: hashResetToken(token) }, { resetToken: token }],
         resetTokenExpiry: { gt: new Date() },
       },
     });
@@ -313,6 +324,7 @@ router.post(
       where: { id: user.id },
       data: {
         password: hashedPassword,
+        passwordChangedAt: new Date(),
         resetToken: null,
         resetTokenExpiry: null,
       },

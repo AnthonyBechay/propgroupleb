@@ -254,6 +254,9 @@ router.post(
       where: { id },
       data: {
         password: await bcrypt.hash(password, 12),
+        // Signs them out everywhere: a password reset by an admin is usually
+        // because the old one leaked.
+        passwordChangedAt: new Date(),
         // Any reset link already in flight must stop working — otherwise the
         // old link silently outranks the password just set.
         resetToken: null,

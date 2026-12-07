@@ -13,6 +13,7 @@ import { logger } from './utils/logger.js';
 import { validateEnv } from './utils/validate-env.js';
 import { ensureReferenceCodes } from './utils/reference.js';
 import { normaliseCrmData } from './utils/crm-bootstrap.js';
+import { makeDocumentsPrivate } from './utils/private-documents.js';
 import { backfillCountryNames } from './utils/country-backfill.js';
 import { startInstagramTokenRefresh } from './services/instagram-token.service.js';
 import { startQuietSweep } from './services/auto-reply.service.js';
@@ -498,6 +499,12 @@ async function startServer() {
     } catch (err) {
       logger.error('Could not normalise CRM data', { error: (err as Error).message });
     }
+
+    // In the background: it copies files between buckets and must not hold
+    // up the boot. Marked done only once every document has moved.
+    void makeDocumentsPrivate().catch((err) =>
+      logger.error('Could not move property documents to the private bucket', { error: (err as Error).message })
+    );
 
     // Background jobs: keep the Instagram token from expiring, and pick up
     // clients the team has left waiting.

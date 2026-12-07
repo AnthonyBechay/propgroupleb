@@ -36,7 +36,7 @@ const RECOMMENDED_GROUPS: Array<{ feature: string; vars: string[] }> = [
   },
   {
     feature: 'Transactional email (Resend)',
-    vars: ['RESEND_API_KEY'],
+    vars: ['RESEND_API_KEY', 'FROM_EMAIL', 'ADMIN_EMAIL'],
   },
   {
     feature: 'AI search (Claude)',

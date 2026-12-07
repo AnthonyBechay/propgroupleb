@@ -27,6 +27,16 @@ export function normalizeApiUrl(url?: string): string {
   return normalized;
 }
 
+/** Keys the backend serves only through its proxy (mirrors isPrivateKey there). */
+function isPrivateFileKey(key: string): boolean {
+  return (
+    key.startsWith('chats/') ||
+    (key.startsWith('_trash/') && key.includes('/chats/')) ||
+    key.startsWith('documents/') ||
+    (key.startsWith('properties/') && key.includes('/documents/'))
+  );
+}
+
 /**
  * File URL normalisation, with two modes depending on whether
  * `NEXT_PUBLIC_R2_PUBLIC_URL` is set.
@@ -86,10 +96,11 @@ export function normalizeFileUrl(url: string): string {
   const directR2Match = working.match(/^https:\/\/pub-[a-f0-9]+\.r2\.dev\/(.+)$/);
   const proxyMatch = working.match(/^(?:https?:\/\/[^/]+)?\/api\/files\/(.+)$/);
 
-  // Chat attachments are staff-only: the backend proxy checks the login and
-  // the CDN does not hold them (or must not serve them). Always the API host,
-  // never the CDN. See isPrivateKey in the backend's upload.service.ts.
-  if (proxyMatch && proxyMatch[1].startsWith('chats/')) {
+  // Chat attachments and property documents are private: the backend proxy
+  // checks the login (or that a document is marked public) and the CDN does
+  // not hold them. Always the API host, never the CDN. See isPrivateKey in the
+  // backend's upload.service.ts.
+  if (proxyMatch && isPrivateFileKey(proxyMatch[1])) {
     return `${normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL)}/api/files/${proxyMatch[1]}`;
   }
 

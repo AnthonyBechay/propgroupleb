@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '@propgroup/db';
-import { maybeRenewSession } from '../utils/session.js';
+import { maybeRenewSession, isTokenRevoked } from '../utils/session.js';
 import type { AuthenticatedRequest, AuthUser } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 
@@ -36,12 +36,9 @@ export async function authenticateToken(req: Request, res: Response, next: NextF
       throw new Error('JWT_SECRET is not configured');
     }
 
-    const decoded = jwt.verify(token, secret) as { userId: string; exp?: number };
+    const decoded = jwt.verify(token, secret) as { userId: string; exp?: number; iat?: number };
 
-    // Keep active users signed in — slide the cookie forward past halfway.
-    maybeRenewSession(res, decoded);
-
-    const user = await prisma.user.findUnique({
+    const found = await prisma.user.findUnique({
       where: { id: decoded.userId },
       select: {
         id: true,
@@ -61,16 +58,19 @@ export async function authenticateToken(req: Request, res: Response, next: NextF
         agentCommissionRate: true,
         createdAt: true,
         updatedAt: true,
+        passwordChangedAt: true,
       },
     });
 
-    if (!user) {
+    if (!found) {
       res.status(401).json({
         error: 'Unauthorized',
         message: 'User not found',
       });
       return;
     }
+
+    const { passwordChangedAt, ...user } = found;
 
     if (!user.isActive || user.bannedAt) {
       res.status(401).json({
@@ -79,6 +79,16 @@ export async function authenticateToken(req: Request, res: Response, next: NextF
       });
       return;
     }
+
+    // Signed in before the password last changed: that login is over.
+    if (isTokenRevoked(decoded.iat, passwordChangedAt)) {
+      res.status(401).json({ error: 'Unauthorized', code: 'TOKEN_REVOKED', message: 'Please sign in again' });
+      return;
+    }
+
+    // Keep active users signed in — slide the cookie forward past halfway.
+    // Only after the checks above, or a dead login would be renewed.
+    maybeRenewSession(res, decoded);
 
     (req as AuthenticatedRequest).user = user as AuthUser;
     next();
@@ -143,8 +153,8 @@ export async function optionalAuthenticateToken(req: Request, _res: Response, ne
     try {
       const secret = process.env.JWT_SECRET;
       if (secret) {
-        const decoded = jwt.verify(token, secret) as { userId: string };
-        const user = await prisma.user.findUnique({
+        const decoded = jwt.verify(token, secret) as { userId: string; iat?: number };
+        const found = await prisma.user.findUnique({
           where: { id: decoded.userId },
           select: {
             id: true, email: true, role: true,
@@ -154,9 +164,11 @@ export async function optionalAuthenticateToken(req: Request, _res: Response, ne
             investmentGoals: true, membershipTier: true,
             membershipStartDate: true, membershipEndDate: true,
             agentCommissionRate: true, createdAt: true, updatedAt: true,
+            passwordChangedAt: true,
           },
         });
-        if (user && user.isActive && !user.bannedAt) {
+        if (found && found.isActive && !found.bannedAt && !isTokenRevoked(decoded.iat, found.passwordChangedAt)) {
+          const { passwordChangedAt: _changedAt, ...user } = found;
           (req as AuthenticatedRequest).user = user as AuthUser;
         }
       }

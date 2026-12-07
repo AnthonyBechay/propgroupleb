@@ -89,9 +89,11 @@ export const s3Client = new S3Client({
  *
  *   R2_BUCKET_NAME          public bucket, served at R2_PUBLIC_URL
  *                           (media.propgrouplb.com): property media, site chrome,
- *                           owner submissions, documents
+ *                           owner submissions
  *   R2_PRIVATE_BUCKET_NAME  optional private bucket with NO public domain:
- *                           chat media. Read only through /api/files by staff.
+ *                           chat media and property documents. Read only
+ *                           through /api/files: staff, or anyone for a
+ *                           document marked public.
  *                           Unset → chat media is written to the public bucket as
  *                           before (still staff-only through the proxy).
  *
@@ -116,7 +118,18 @@ function ensureAbsoluteHttps(value: string): string {
  */
 export function isPrivateKey(key: string): boolean {
   // …including a chat file the storage migration moved to _trash/<date>/<bucket>/chats/…
-  return key.startsWith('chats/') || (key.startsWith('_trash/') && key.includes('/chats/'));
+  return key.startsWith('chats/') || (key.startsWith('_trash/') && key.includes('/chats/')) || isDocumentKey(key);
+}
+
+/**
+ * Property documents: contracts, title deeds, certificates, and the floor
+ * plans and brochures shown on the site. They used to sit on the public CDN
+ * whatever `PropertyDocument.isPublic` said, so a private contract was one
+ * guessed or leaked URL away. Now they are private keys; /api/files serves one
+ * to the public only while its document row is public.
+ */
+export function isDocumentKey(key: string): boolean {
+  return key.startsWith('documents/') || (key.startsWith('properties/') && key.includes('/documents/'));
 }
 
 /** The bucket a new object with this key is written to. */
@@ -290,7 +303,7 @@ export async function uploadFile(
       Body: body,
       ContentType: contentType,
       ContentDisposition: `inline; filename="${safeFilename}"`,
-      CacheControl: 'public, max-age=31536000, immutable',
+      CacheControl: isPrivateKey(key) ? 'private, max-age=3600' : 'public, max-age=31536000, immutable',
     })
   );
 
@@ -358,6 +371,32 @@ async function existsIn(bucket: string, key: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Move a private key that is still in the public bucket into the private one,
+ * then delete the public copy. Returns 'moved', 'already' (not in the public
+ * bucket), or 'no-private-bucket' (nothing to move it to; left alone).
+ */
+export async function movePublicToPrivate(key: string): Promise<'moved' | 'already' | 'no-private-bucket'> {
+  if (!PRIVATE_BUCKET_NAME || !isPrivateKey(key)) return 'no-private-bucket';
+  if (!(await existsIn(BUCKET_NAME, key))) return 'already';
+  if (!(await existsIn(PRIVATE_BUCKET_NAME, key))) {
+    await s3Client.send(
+      new CopyObjectCommand({
+        Bucket: PRIVATE_BUCKET_NAME,
+        Key: key,
+        CopySource: encodeURI(`${BUCKET_NAME}/${key}`),
+        CacheControl: 'private, max-age=3600',
+        MetadataDirective: 'REPLACE',
+        ...(await sourceHeaders(BUCKET_NAME, key)),
+      })
+    );
+    // Never delete the public copy unless the private one is really there.
+    if (!(await existsIn(PRIVATE_BUCKET_NAME, key))) throw new Error(`Copy of ${key} to the private bucket did not land`);
+  }
+  await s3Client.send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: key }));
+  return 'moved';
 }
 
 /**

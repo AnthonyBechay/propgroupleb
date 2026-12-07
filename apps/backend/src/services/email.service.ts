@@ -1,8 +1,12 @@
 import { Resend } from 'resend';
 import { logger } from '../utils/logger.js';
 
-const FROM_EMAIL = process.env.FROM_EMAIL || 'PropGroup <noreply@propgroup.com>';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'invest@propgroup.com';
+// Fallbacks are on this site's own domain. They used to be propgroup.com,
+// which neither site runs on: mail "from" an unverified domain fails Resend's
+// check, and enquiries "to" it leave our hands. Set FROM_EMAIL (a Resend-verified sender) in
+// production; with no ADMIN_EMAIL the team copy is skipped, never guessed.
+const FROM_EMAIL = process.env.FROM_EMAIL || 'PropGroup <noreply@propgrouplb.com>';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
 
 const SITE_URL = process.env.FRONTEND_URL || 'https://propgrouplb.com';
 
@@ -177,6 +181,10 @@ export async function notifyAdminOfInquiry(data: {
 }) {
   const client = getClient();
   if (!client) return;
+  if (!ADMIN_EMAIL) {
+    logger.warn('ADMIN_EMAIL is not set; skipping the team copy of a new inquiry');
+    return;
+  }
 
   try {
     await client.emails.send({

@@ -1,5 +1,6 @@
 import express, { type Request, type Response, type Router } from 'express';
-import { getFileStream, isPrivateKey } from '../services/upload.service.js';
+import { prisma } from '@propgroup/db';
+import { getFileStream, isPrivateKey, isDocumentKey, extractKeyFromUrl, urlForKey } from '../services/upload.service.js';
 import { asyncHandler } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { recordFileRead, storageUsageSnapshot } from '../utils/storage-usage.js';
@@ -57,9 +58,20 @@ router.get(
     // file that doesn't exist, so the proxy doesn't confirm a key is real.
     // (The login cookie reaches this host from propgrouplb.com: same site.)
     const isPrivate = isPrivateKey(key);
+    // A property document the team marked public (a floor plan, a brochure)
+    // is served to anyone while it stays public; share links show them for
+    // hidden properties too. Contracts and other private documents stay
+    // staff-only.
+    let publicDocument = false;
     if (isPrivate) {
       await new Promise<void>((resolve) => void optionalAuthenticateToken(req, res, () => resolve()));
-      if (!isStaff(req)) {
+      if (!isStaff(req) && isDocumentKey(key)) {
+        publicDocument = !!(await prisma.propertyDocument.findFirst({
+          where: { isPublic: true, fileUrl: { endsWith: `/${key}` } },
+          select: { id: true },
+        }));
+      }
+      if (!isStaff(req) && !publicDocument) {
         recordFileRead(key, 'not-found', req.get('referer'));
         res.status(404).json({ error: 'File not found' });
         return;
@@ -99,7 +111,11 @@ router.get(
       }
       // Tell clients we accept range requests
       res.setHeader('Accept-Ranges', 'bytes');
-      if (isPrivate) {
+      if (publicDocument) {
+        // Short and revalidated: hiding the document must take effect soon.
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      } else if (isPrivate) {
         // Never in a shared cache (Cloudflare, a proxy): it was served on a login.
         res.setHeader('Cache-Control', 'private, max-age=3600');
         res.setHeader('Vary', 'Cookie');
@@ -128,7 +144,11 @@ router.get(
       if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) {
         // Moved by the storage migration and cleaned up since: send the
         // browser to where it lives now (old WhatsApp links, search engines).
-        const moved = await movedTo(key);
+        let moved = await movedTo(key);
+        // A file that has since become private (documents) is no longer on
+        // the CDN address recorded at migration time: send it to the proxy.
+        const movedKey = moved ? extractKeyFromUrl(moved) : null;
+        if (moved && movedKey && isPrivateKey(movedKey)) moved = urlForKey(movedKey);
         if (moved) {
           recordFileRead(key, 'redirected', req.get('referer'));
           res.setHeader('Cache-Control', isPrivate ? 'private, max-age=3600' : 'public, max-age=86400');

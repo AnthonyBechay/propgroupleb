@@ -64,10 +64,10 @@ const nextConfig: NextConfig = {
   // Both flipped to `true` to unblock the security deploy of Next.js
   // 15.5.15 (CVE-2025-66478 fix). The build was failing in Coolify on:
   //   1. ESLint internal error in @typescript-eslint/no-unused-expressions
-  //      caused by a mismatch between eslint-config-next@15.5.15 and the
-  //      typescript-eslint@6.21.0 we have pinned (their peer range is
-  //      eslint@7-8 only, we're on eslint@9). Lint passes locally because
-  //      the cache is warm.
+  //      caused by typescript-eslint@6.21.0 under eslint@9. Fixed: the root
+  //      package.json now overrides typescript-eslint to ^8 and `pnpm lint`
+  //      runs. It still reports existing errors (mostly `any`), so lint stays
+  //      out of the build until those are cleared.
   //   2. tsc reporting "Cannot find module '@propgroup/config'" during
   //      `next build`'s type-check step, even though Turbopack compiled
   //      successfully. Workspace `dist/` exists; the Docker build's
@@ -75,8 +75,7 @@ const nextConfig: NextConfig = {
   //      reproducible on a warm local install.
   // These are CI/build-environment issues, not runtime issues — runtime
   // type/lint correctness is verified by `pnpm run type-check` locally
-  // and by the precommit hook. Revert both to `false` once the
-  // typescript-eslint version is bumped to match eslint 9 and the
+  // and by the precommit hook. Revert both to `false` once lint is clean and the
   // workspace dist resolution path is properly fixed (likely by either
   // adding `exports` to packages/config/package.json or by re-running
   // `pnpm install` after the shared-package builds in the Dockerfile so
