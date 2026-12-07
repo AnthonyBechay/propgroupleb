@@ -2244,6 +2244,42 @@ enum ViewingAgreementStatus {
   VOID
 }
 
+// A viewing agreement sent to the client as a link, to read and sign on their
+// own phone. It holds what the agent filled in; signing it creates the
+// ViewingAgreement through the same code as signing in person.
+enum ViewingAgreementRequestStatus {
+  PENDING
+  SIGNED
+  CANCELLED
+}
+
+model ViewingAgreementRequest {
+  id     String                        @id @default(cuid())
+  // The link is /sign/<token>. Random, 32 bytes; kept so the agent can send it again.
+  token  String                        @unique
+  status ViewingAgreementRequestStatus @default(PENDING)
+
+  // The agent's form, validated: client, properties, fee, viewing date, notes.
+  details    Json
+  clientName String // for the list, without opening `details`
+
+  // Who sent it. Signing is done in their name: lead creation, history line.
+  agentId   String?
+  agentName String?
+  agentRole String?
+
+  expiresAt   DateTime
+  openedAt    DateTime? // first time the client opened the link
+  agreementId String?   @unique // the signed agreement, once signed
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@map("viewing_agreement_requests")
+}
+
 // PropGroup's fee on a viewing agreement: a share of the price, or a set sum.
 enum ViewingFeeType {
   PERCENT

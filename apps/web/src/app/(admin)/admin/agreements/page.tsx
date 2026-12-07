@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ChevronRight, FileSignature, Plus, Trash2 } from 'lucide-react'
-import { apiClient, type ViewingAgreementRow } from '@/lib/api/client'
+import { Check, ChevronRight, Copy, FileSignature, Link2, MessageCircle, Plus, Trash2, X } from 'lucide-react'
+import { apiClient, type ViewingAgreementLink, type ViewingAgreementRow } from '@/lib/api/client'
+import { signingLinkMessage, signingWhatsAppLink } from '@/lib/share-agreement'
 import { useAdminData } from '@/lib/api/use-admin-data'
 import { LoadState } from '@/components/admin/ui/LoadState'
 import { DeleteAgreementDialog, StatusPill } from '@/components/admin/AgreementDialogs'
@@ -82,6 +83,8 @@ export default function AgreementsPage() {
           </Link>
         }
       />
+
+      <PendingLinks />
 
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <FilterSearch
@@ -181,4 +184,80 @@ function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   const letters = (parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')
   return letters.toUpperCase() || '?'
+}
+
+/** Links sent to clients that they have not signed yet. Hidden when there are none. */
+function PendingLinks() {
+  const { data, reload } = useAdminData(() => apiClient.listViewingAgreementLinks(), [])
+  const links: ViewingAgreementLink[] = data?.data ?? []
+  const [copied, setCopied] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState<string | null>(null)
+
+  if (links.length === 0) return null
+
+  const urlOf = (l: ViewingAgreementLink) => `${window.location.origin}/sign/${l.token}`
+  const cancel = async (l: ViewingAgreementLink) => {
+    if (!window.confirm(`Cancel the link sent to ${l.clientName}? It will stop working.`)) return
+    setCancelling(l.id)
+    try {
+      await apiClient.cancelViewingAgreementLink(l.id)
+    } catch {
+      // Already signed or cancelled: the reload shows where it stands.
+    } finally {
+      setCancelling(null)
+      reload()
+    }
+  }
+
+  return (
+    <section className="mb-4 rounded-xl border border-amber-200 bg-amber-50/60 p-3 sm:p-4">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+        <Link2 className="h-4 w-4" /> Waiting for a signature ({links.length})
+      </h2>
+      <ul className="mt-2 divide-y divide-amber-200/70">
+        {links.map((l) => {
+          const share = { clientName: l.clientName, clientPhone: l.clientPhone, url: urlOf(l) }
+          return (
+            <li key={l.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-slate-900">{l.clientName}</p>
+                <p className="text-xs text-slate-600">
+                  {l.openedAt ? 'Opened' : 'Not opened yet'} · sent {new Date(l.createdAt).toLocaleDateString([], { dateStyle: 'medium' })}
+                  {l.agentName ? ` by ${l.agentName}` : ''} · expires {new Date(l.expiresAt).toLocaleDateString([], { dateStyle: 'medium' })}
+                </p>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <a
+                  href={signingWhatsAppLink(share)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#25D366] px-3 text-sm font-medium text-white hover:bg-[#1ebe5a]"
+                >
+                  <MessageCircle className="h-4 w-4" /> Resend
+                </a>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try { await navigator.clipboard.writeText(signingLinkMessage(share)); setCopied(l.id) } catch { /* no clipboard */ }
+                  }}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {copied === l.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />} {copied === l.id ? 'Copied' : 'Copy'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cancel(l)}
+                  disabled={cancelling === l.id}
+                  aria-label={`Cancel the link for ${l.clientName}`}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-white hover:text-red-700 disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" /> Cancel
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
 }

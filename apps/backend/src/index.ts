@@ -343,6 +343,8 @@ app.use('/api/auth/reset-password', authLimiter);
 // /api/contact puts mail in someone's inbox.
 app.use('/api/ai-seo', expensiveLimiter);
 app.use('/api/contact', expensiveLimiter);
+// The client signing page is public: a visitor guessing tokens gets 30 tries.
+app.use('/api/viewing-agreements/public', expensiveLimiter);
 // Public AI search calls Anthropic per request — unmetered, that is somebody
 // else's bill.
 

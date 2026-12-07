@@ -545,6 +545,19 @@ class ApiClient {
     return this.request('/api/viewing-agreements', { method: 'POST', body: JSON.stringify(data) });
   }
 
+  /** A link the client opens to sign on their own phone: /sign/<token>. */
+  async createViewingAgreementLink(data: ViewingAgreementDetailsInput): Promise<ApiResponse<{ id: string; token: string; clientName: string; expiresAt: string }>> {
+    return this.request('/api/viewing-agreements/requests', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async listViewingAgreementLinks(): Promise<ApiResponse<ViewingAgreementLink[]>> {
+    return this.request('/api/viewing-agreements/requests');
+  }
+
+  async cancelViewingAgreementLink(id: string): Promise<ApiResponse<{ id: string; cancelled: boolean }>> {
+    return this.request(`/api/viewing-agreements/requests/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+  }
+
   async voidViewingAgreement(id: string, reason: string): Promise<ApiResponse<{ id: string; status: string }>> {
     return this.request(`/api/viewing-agreements/${id}/void`, { method: 'POST', body: JSON.stringify({ reason }) });
   }
@@ -634,6 +647,31 @@ export interface ViewingAgreement extends ViewingAgreementRow {
   voidedAt: string | null;
   voidReason: string | null;
   lead: { id: string; name: string } | null;
+}
+
+export interface ViewingAgreementLink {
+  id: string;
+  token: string;
+  clientName: string;
+  clientPhone: string | null;
+  agentName: string | null;
+  openedAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+/** What the agent fills in; the client's signature comes on top. */
+export interface ViewingAgreementDetailsInput extends ViewingFeeInput {
+  leadId?: string;
+  createLead: boolean;
+  clientName: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  clientIdNumber?: string;
+  buildingIds: string[];
+  propertyNote?: string;
+  viewingAt?: string;
+  notes?: string;
 }
 
 export interface SignViewingAgreementInput extends ViewingFeeInput {

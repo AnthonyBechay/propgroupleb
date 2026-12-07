@@ -78,11 +78,37 @@ export function whatsappMessage(a: AgreementShareInfo): string {
  * so those open WhatsApp's contact picker instead.
  */
 export function whatsappLink(a: AgreementShareInfo): string {
-  const text = encodeURIComponent(whatsappMessage(a))
-  const raw = (a.clientPhone || '').trim()
+  return waMe(a.clientPhone, whatsappMessage(a))
+}
+
+function waMe(phone: string | null | undefined, message: string): string {
+  const text = encodeURIComponent(message)
+  const raw = (phone || '').trim()
   const international = raw.startsWith('+') || raw.startsWith('00')
   const digits = raw.replace(/\D/g, '').replace(/^00/, '')
   return international && digits.length >= 8 ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`
+}
+
+/** A link for the client to sign on their own phone (/sign/<token>). */
+export interface SigningLinkInfo {
+  clientName: string
+  clientPhone: string | null
+  url: string
+}
+
+/** The message that goes with a signing link, in English and Arabic. */
+export function signingLinkMessage(a: SigningLinkInfo): string {
+  const first = a.clientName.trim().split(/\s+/)[0] || ''
+  return [
+    `Hello ${first}, before your viewing with PropGroup please read and sign the viewing agreement here:`,
+    a.url,
+    '',
+    `مرحباً ${first}، قبل المعاينة مع PropGroup يُرجى قراءة اتفاقية المعاينة وتوقيعها عبر الرابط أعلاه.`,
+  ].join('\n')
+}
+
+export function signingWhatsAppLink(a: SigningLinkInfo): string {
+  return waMe(a.clientPhone, signingLinkMessage(a))
 }
 
 export function downloadFile(file: File, ref: string) {

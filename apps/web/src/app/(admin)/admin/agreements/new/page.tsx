@@ -1,24 +1,24 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
-  ArrowLeft, Building2, Check, CheckCircle2, FileSignature, Loader2, Plus, Search, UserPlus, Users, X,
+  ArrowLeft, Building2, Check, CheckCircle2, Copy, FileSignature, Link2, Loader2, MessageCircle, Plus, Search, UserPlus, Users, X,
 } from 'lucide-react'
 import { apiClient, type CrmClientHit, type ViewingFeeInput, type ViewingTerms } from '@/lib/api/client'
 import { adminGet, API_URL } from '@/lib/api/use-admin-data'
 import { LoadState } from '@/components/admin/ui/LoadState'
-import { SignaturePad, type SignaturePadHandle } from '@/components/admin/SignaturePad'
 import { AgreementShareButtons } from '@/components/admin/AgreementShareButtons'
-import { AgreementTerms } from '@/components/admin/AgreementTerms'
-import { AgreementLetterhead } from '@/components/admin/AgreementLetterhead'
+import { AgreementSignForm, type AgreementSignature } from '@/components/agreements/AgreementSignForm'
+import { signingLinkMessage, signingWhatsAppLink } from '@/lib/share-agreement'
 import { countryFlag } from '@/lib/market'
 import { cn } from '@/lib/utils'
 
 /**
- * Viewing agreement — filled in by the agent, then handed to the client to
- * read and sign on the same phone or tablet.
+ * Viewing agreement — filled in by the agent, then either handed to the client
+ * to read and sign on the same phone or tablet, or sent to them as a link
+ * (/sign/<token>) to sign on their own phone.
  *
  * Two steps on purpose: the agent's step has CRM search, the fee and internal
  * notes the client shouldn't be fiddling with; the client's step is just the
@@ -69,7 +69,7 @@ function NewAgreement() {
   const params = useSearchParams()
   const [defaults, setDefaults] = useState<ViewingTerms | null>(null)
   const [defaultsError, setDefaultsError] = useState<string | null>(null)
-  const [step, setStep] = useState<'details' | 'sign' | 'done'>('details')
+  const [step, setStep] = useState<'details' | 'sign' | 'done' | 'link'>('details')
 
   // ── Client ──
   const [clientMode, setClientMode] = useState<'existing' | 'new'>('existing')
@@ -97,13 +97,9 @@ function NewAgreement() {
 
   // ── Client's step ──
   const [terms, setTerms] = useState<ViewingTerms | null>(null)
-  const [accepted, setAccepted] = useState(false)
-  const [noPrior, setNoPrior] = useState(true)
-  const [priorNote, setPriorNote] = useState('')
-  const [signed, setSigned] = useState(false)
-  const pad = useRef<SignaturePadHandle>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [signError, setSignError] = useState<string | null>(null)
+  const [linking, setLinking] = useState(false)
+  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null)
+  const [copied, setCopied] = useState(false)
   const [result, setResult] = useState<{ id: string; ref: string; leadId: string | null; leadCreated: boolean } | null>(null)
 
   const loadDefaults = () => {
@@ -137,7 +133,7 @@ function NewAgreement() {
   useEffect(() => { window.scrollTo({ top: 0 }) }, [step])
 
   // A half-filled agreement shouldn't vanish on a stray swipe-back.
-  const dirty = step !== 'done' && (clientName.trim() !== '' || properties.length > 0 || propertyNote.trim() !== '')
+  const dirty = step !== 'done' && step !== 'link' && (clientName.trim() !== '' || properties.length > 0 || propertyNote.trim() !== '')
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
@@ -171,22 +167,40 @@ function NewAgreement() {
     return Number.isFinite(v) && v > 0 ? { feeType: 'FIXED', feeValue: v, feeCurrency } : null
   }
 
-  const goToSign = async () => {
-    if (clientMode === 'existing' && !lead) return setDetailsError('Pick the client from the CRM, or switch to "New client"')
-    if (clientName.trim().length < 2) return setDetailsError("Enter the client's full name")
-    if (clientEmail && !/^\S+@\S+\.\S+$/.test(clientEmail)) return setDetailsError('That email address looks wrong')
-    if (properties.length === 0 && !propertyNote.trim()) return setDetailsError('Add at least one property being shown')
+  /** The agent's form, checked; null (with the reason shown) if it isn't ready. */
+  const checkedDetails = () => {
+    const fail = (msg: string) => { setDetailsError(msg); return null }
+    if (clientMode === 'existing' && !lead) return fail('Pick the client from the CRM, or switch to "New client"')
+    if (clientName.trim().length < 2) return fail("Enter the client's full name")
+    if (clientEmail && !/^\S+@\S+\.\S+$/.test(clientEmail)) return fail('That email address looks wrong')
+    if (properties.length === 0 && !propertyNote.trim()) return fail('Add at least one property being shown')
     const fee = feeInput()
-    if (!fee) return setDetailsError(feeMode === 'FIXED' ? 'Enter the fixed fee amount' : 'Enter the fee percentage')
+    if (!fee) return fail(feeMode === 'FIXED' ? 'Enter the fixed fee amount' : 'Enter the fee percentage')
     setDetailsError(null)
+    return {
+      leadId: clientMode === 'existing' ? lead?.id : undefined,
+      createLead: clientMode === 'new' && createLead,
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim() || undefined,
+      clientEmail: clientEmail.trim() || undefined,
+      clientIdNumber: clientIdNumber.trim() || undefined,
+      buildingIds: properties.map((p) => p.id),
+      propertyNote: propertyNote.trim() || undefined,
+      viewingAt: new Date(viewingAt).toISOString(),
+      notes: notes.trim() || undefined,
+      ...fee,
+    }
+  }
+
+  const goToSign = async () => {
+    const details = checkedDetails()
+    if (!details) return
     setPreparing(true)
     try {
       // The server writes the terms for this fee — the client reads exactly
       // the text that will be stored.
-      const r = await apiClient.getViewingTerms(fee)
+      const r = await apiClient.getViewingTerms(details)
       setTerms(r.data ?? null)
-      setAccepted(false)
-      setSigned(false)
       setStep('sign')
     } catch (e) {
       setDetailsError(e instanceof Error ? e.message : 'Could not prepare the agreement')
@@ -195,40 +209,29 @@ function NewAgreement() {
     }
   }
 
-  const submit = async () => {
-    if (!terms) return
-    const fee = feeInput()
-    const signatureData = pad.current?.toDataURL()
-    if (!accepted) return setSignError('Please tick that you have read and accept the agreement')
-    if (!signatureData) return setSignError('Please sign in the box')
-    if (!fee) return setSignError('The fee is missing — go back to the details')
-    setSignError(null)
-    setSubmitting(true)
+  const sign = async (signature: AgreementSignature) => {
+    const details = checkedDetails()
+    if (!details) throw new Error('The details are incomplete — go back to the details')
+    const r = await apiClient.signViewingAgreement({ ...details, ...signature })
+    setResult(r.data ?? null)
+    setStep('done')
+  }
+
+  // Instead of handing over the tablet: a link the client signs on their own phone.
+  const sendLink = async () => {
+    const details = checkedDetails()
+    if (!details) return
+    setLinking(true)
     try {
-      const r = await apiClient.signViewingAgreement({
-        leadId: clientMode === 'existing' ? lead?.id : undefined,
-        createLead: clientMode === 'new' && createLead,
-        clientName: clientName.trim(),
-        clientPhone: clientPhone.trim() || undefined,
-        clientEmail: clientEmail.trim() || undefined,
-        clientIdNumber: clientIdNumber.trim() || undefined,
-        buildingIds: properties.map((p) => p.id),
-        propertyNote: propertyNote.trim() || undefined,
-        viewingAt: new Date(viewingAt).toISOString(),
-        notes: notes.trim() || undefined,
-        ...fee,
-        termsVersion: terms.version,
-        acceptedTerms: true,
-        noPriorIntroduction: noPrior,
-        priorIntroductionNote: noPrior ? undefined : priorNote.trim() || undefined,
-        signatureData,
-      })
-      setResult(r.data ?? null)
-      setStep('done')
+      const r = await apiClient.createViewingAgreementLink(details)
+      if (!r.data) throw new Error('Could not create the link')
+      setLink({ url: `${window.location.origin}/sign/${r.data.token}`, expiresAt: r.data.expiresAt })
+      setCopied(false)
+      setStep('link')
     } catch (e) {
-      setSignError(e instanceof Error ? e.message : 'Could not save the agreement. Nothing was signed — try again.')
+      setDetailsError(e instanceof Error ? e.message : 'Could not create the link')
     } finally {
-      setSubmitting(false)
+      setLinking(false)
     }
   }
 
@@ -240,7 +243,7 @@ function NewAgreement() {
     setProperties([]); setPropertyNote(''); setNotes('')
     setViewingAt(toLocalInput(new Date()))
     setFeeMode('STANDARD'); setFeePercent(''); setFeeAmount('')
-    setTerms(null); setAccepted(false); setNoPrior(true); setPriorNote(''); setSigned(false); setResult(null)
+    setTerms(null); setResult(null); setLink(null)
   }
 
   if (!defaults) return <LoadState error={defaultsError} onRetry={loadDefaults} label="Loading the agreement…" />
@@ -285,93 +288,69 @@ function NewAgreement() {
           <ArrowLeft className="h-4 w-4" /> Back to details (agent)
         </button>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8">
-          <AgreementLetterhead logoUrl={terms.branding?.logoUrl} office={terms.branding?.office} />
-          <p className="flex flex-wrap justify-between gap-2 text-xs font-semibold uppercase tracking-widest text-slate-500">
-            <span>Property viewing agreement</span>
-            <span dir="rtl" lang="ar" className="normal-case tracking-normal">اتفاقية معاينة عقار</span>
+        <AgreementSignForm
+          terms={terms}
+          clientName={clientName}
+          clientPhone={clientPhone}
+          viewingAt={viewingAt}
+          properties={properties}
+          propertyNote={propertyNote}
+          onSign={sign}
+        />
+      </div>
+    )
+  }
+
+  // ── Link ready to send ────────────────────────────────────────────────────
+  if (step === 'link' && link) {
+    const first = clientName.trim().split(/\s+/)[0] || 'the client'
+    const share = { clientName, clientPhone: clientPhone || null, url: link.url }
+    return (
+      <div className="mx-auto max-w-lg px-1 py-8">
+        <div className="text-center">
+          <Link2 className="mx-auto h-14 w-14 text-emerald-600" />
+          <h1 className="mt-4 text-2xl font-semibold text-slate-900">Link ready for {first}</h1>
+          <p className="mt-2 text-slate-600">
+            {first} opens it on their phone, reads the agreement and signs. It then appears in your agreements.
+            The link works until {new Date(link.expiresAt).toLocaleDateString([], { dateStyle: 'medium' })}.
           </p>
-          <h1 className="mt-2 text-2xl font-semibold text-slate-900 sm:text-3xl">{clientName}</h1>
-          <div className="mt-2 grid gap-2 text-base text-slate-600 sm:grid-cols-2 sm:gap-8">
-            <p>
-              Please read before the viewing. In short: you deal with the owner only through PropGroup, and if you buy,
-              PropGroup&apos;s fee is <strong className="text-slate-900">{terms.feeLabel}</strong>
-              {terms.fee.type === 'PERCENT' ? ' of the purchase price' : ''}.
-            </p>
-            <p dir="rtl" lang="ar" className="text-right leading-loose">
-              يُرجى القراءة قبل المعاينة. باختصار: تتعامل مع المالك عبر PropGroup فقط، وإذا اشتريت تكون أتعاب PropGroup{' '}
-              <strong className="text-slate-900">{terms.feeLabel}</strong>
-              {terms.fee.type === 'PERCENT' ? ' من سعر الشراء' : ''}.
-            </p>
-          </div>
+        </div>
 
-          <dl className="mt-5 grid gap-x-6 gap-y-3 rounded-xl bg-slate-50 p-4 text-base sm:grid-cols-2">
-            <div><dt className="text-xs uppercase tracking-wide text-slate-500">Client</dt><dd className="font-medium text-slate-900">{clientName}</dd></div>
-            <div><dt className="text-xs uppercase tracking-wide text-slate-500">Date</dt><dd className="font-medium text-slate-900">{new Date(viewingAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</dd></div>
-            {clientPhone && <div><dt className="text-xs uppercase tracking-wide text-slate-500">Phone</dt><dd className="font-medium text-slate-900">{clientPhone}</dd></div>}
-            <div><dt className="text-xs uppercase tracking-wide text-slate-500">PropGroup&apos;s fee</dt><dd className="font-medium text-slate-900">{terms.feeLabel}</dd></div>
-            <div className="sm:col-span-2">
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Properties shown</dt>
-              <dd className="mt-1 space-y-1 text-slate-900">
-                {properties.map((p) => (
-                  <div key={p.id} className="font-medium">
-                    {p.ref && <span className="mr-2 font-mono text-sm text-slate-500">{p.ref}</span>}
-                    {p.title}{p.city ? ` — ${p.city}` : ''}
-                  </div>
-                ))}
-                {propertyNote && <div className="font-medium">{propertyNote}</div>}
-              </dd>
-            </div>
-          </dl>
+        <div className="mt-6 break-all rounded-xl border border-slate-200 bg-white p-3 font-mono text-sm text-slate-700">{link.url}</div>
 
-          <AgreementTerms clauses={terms.sections} />
-          <p className="mt-6 text-xs text-slate-400">Terms version {terms.version}</p>
-        </article>
-
-        <section className="mt-6 space-y-3">
-          <Tick checked={accepted} onChange={setAccepted}>
-            I, <strong>{clientName}</strong>, have read and accept this agreement, including PropGroup&apos;s fee of {terms.feeLabel} if I buy.
-            <span dir="rtl" lang="ar" className="mt-1 block text-right leading-loose">
-              أنا، <strong>{clientName}</strong>، قرأت هذه الاتفاقية وأقبلها، بما في ذلك أتعاب PropGroup البالغة {terms.feeLabel} في حال الشراء.
-            </span>
-          </Tick>
-          <Tick checked={noPrior} onChange={setNoPrior}>
-            No other agent or the owner introduced me to these properties before today.
-            <span dir="rtl" lang="ar" className="mt-1 block text-right leading-loose">
-              لم يعرّفني أيّ وكيل آخر أو المالك بهذه العقارات قبل اليوم.
-            </span>
-          </Tick>
-          {!noPrior && (
-            <div className="rounded-xl bg-amber-50 p-4">
-              <label htmlFor="va-prior" className="block text-sm font-medium text-amber-900">Who introduced you, and to which property?</label>
-              <textarea id="va-prior" value={priorNote} onChange={(e) => setPriorNote(e.target.value)} className={`${field} mt-2 min-h-20 py-2`} placeholder="e.g. Another agency showed me PG-1042 in March" />
-            </div>
-          )}
-        </section>
-
-        <section className="mt-6">
-          <h2 className="mb-2 text-base font-semibold text-slate-900">Signature of {clientName}</h2>
-          <SignaturePad ref={pad} onChange={(empty) => setSigned(!empty)} />
-        </section>
-
-        {signError && <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{signError}</p>}
-
-        {/* Sticky on a phone so the client never has to hunt for it under the pad. */}
-        <div className="sticky bottom-0 -mx-3 mt-6 border-t border-slate-200 bg-slate-50/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0">
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <a
+            href={signingWhatsAppLink(share)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 text-base font-medium text-white hover:bg-[#1ebe5a]"
+          >
+            <MessageCircle className="h-5 w-5" /> Send on WhatsApp
+          </a>
           <button
             type="button"
-            onClick={submit}
-            disabled={submitting || !accepted || !signed}
-            className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 text-lg font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(signingLinkMessage(share))
+                setCopied(true)
+              } catch {
+                setCopied(false)
+              }
+            }}
+            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 text-base font-medium text-slate-800 hover:bg-slate-50"
           >
-            {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <FileSignature className="h-5 w-5" />}
-            Sign agreement
+            {copied ? <Check className="h-5 w-5 text-emerald-600" /> : <Copy className="h-5 w-5" />}
+            {copied ? 'Copied' : 'Copy message'}
           </button>
-          {(!accepted || !signed) && (
-            <p className="mt-2 text-center text-xs text-slate-500">
-              {!accepted ? 'Tick the box above to accept' : 'Sign in the box above'}
-            </p>
-          )}
+        </div>
+
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+          <Link href="/admin/agreements" className="inline-flex min-h-12 items-center justify-center rounded-xl px-5 font-medium text-slate-700 hover:bg-slate-100">
+            Back to agreements
+          </Link>
+          <button type="button" onClick={reset} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 font-medium text-white hover:bg-slate-800">
+            <Plus className="h-4 w-4" /> New agreement
+          </button>
         </div>
       </div>
     )
@@ -384,7 +363,7 @@ function NewAgreement() {
         <ArrowLeft className="h-4 w-4" /> Agreements
       </Link>
       <h1 className="text-2xl font-semibold text-slate-900">New viewing agreement</h1>
-      <p className="mt-1 text-sm text-slate-600">Fill this in, then hand the phone or tablet to the client to read and sign.</p>
+      <p className="mt-1 text-sm text-slate-600">Fill this in, then hand the phone or tablet to the client to sign — or send them a link to sign on their own phone.</p>
 
       {/* ── Client ── */}
       <section className={card}>
@@ -541,6 +520,15 @@ function NewAgreement() {
           {preparing ? <Loader2 className="h-5 w-5 animate-spin" /> : <FileSignature className="h-5 w-5" />}
           Hand to {clientName.trim().split(/\s+/)[0] || 'client'} to sign
         </button>
+        <button
+          type="button"
+          onClick={sendLink}
+          disabled={linking || preparing}
+          className="mt-2 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 text-base font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+        >
+          {linking ? <Loader2 className="h-5 w-5 animate-spin" /> : <Link2 className="h-5 w-5" />}
+          Send a link to sign instead
+        </button>
       </div>
     </div>
   )
@@ -574,15 +562,6 @@ function Segmented<T extends string>({ value, onChange, options }: {
         )
       })}
     </div>
-  )
-}
-
-function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-base text-slate-800 has-[:checked]:border-slate-900">
-      <input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0 accent-slate-900" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>{children}</span>
-    </label>
   )
 }
 

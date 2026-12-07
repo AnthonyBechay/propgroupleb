@@ -973,6 +973,16 @@ client, the properties and the fee, and hands the phone/tablet over. The client
 reads the terms addressed to them by name, ticks, and signs with a finger
 (`components/admin/SignaturePad.tsx`, no library).
 
+- **Or a link to sign remotely**: "Send a link to sign instead" stores the
+  agent's form as a `ViewingAgreementRequest` with a random 32-byte token and
+  gives `/sign/<token>` (14 days, WhatsApp or copy). The client signs on their
+  own phone, no login (`GET`/`POST /api/viewing-agreements/public/:token`,
+  rate-limited by `expensiveLimiter`). Signing claims the request atomically
+  (PENDING → SIGNED) and goes through the **same `signAgreement()`** as the
+  tablet, so the record and its evidence are identical; the agent who sent it
+  stands as the agent. Unsigned links list on `/admin/agreements` (resend,
+  cancel). Both screens render `components/agreements/AgreementSignForm.tsx`.
+  Static routes must stay above `GET /:id` in the router.
 - **The client**: picked from the CRM (`GET /api/viewing-agreements/clients`,
   narrow lookup), or typed in — then by default added to the CRM as a new
   `WALK_IN` client. A typed phone that already belongs to a client links to

@@ -29,7 +29,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: ['Googlebot', 'Bingbot'],
         allow: '/',
-        disallow: ['/admin', '/portal', '/api/', '/auth/', '/share/', '/preview/'],
+        disallow: ['/admin', '/portal', '/api/', '/auth/', '/share/', '/preview/', '/sign/'],
       },
       // AI search and answer engines, by name. They were already allowed by
       // "*", but several only treat a site as opted-in when their own agent is
@@ -43,7 +43,7 @@ export default function robots(): MetadataRoute.Robots {
           'Google-Extended', 'Applebot-Extended', 'CCBot',
         ],
         allow: '/',
-        disallow: ['/admin', '/portal', '/api/', '/auth/', '/share/', '/preview/'],
+        disallow: ['/admin', '/portal', '/api/', '/auth/', '/share/', '/preview/', '/sign/'],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
