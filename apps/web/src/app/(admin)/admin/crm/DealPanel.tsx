@@ -164,7 +164,7 @@ export function DealPanel({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {d.subject?.ref && (
-                      <span className="font-mono text-[10px] font-semibold text-slate-500">{d.subject.ref}</span>
+                      <span className="font-mono text-[11px] font-semibold text-slate-500">{d.subject.ref}</span>
                     )}
                     <span className="text-sm font-medium text-slate-900 truncate">
                       {d.subject?.title ?? d.externalTitle ?? 'Deal'}
@@ -188,7 +188,7 @@ export function DealPanel({
                     {d.brokerCutUsd ? ` · broker $${d.brokerCutUsd.toLocaleString()}` : ''}
                   </p>
                   <PayoutLine deal={d} />
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {d.closedAt
                       ? `Closed ${new Date(d.closedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`
                       : 'No sale date set'}
@@ -251,11 +251,11 @@ function PickRow({
       className="w-full text-left rounded-lg border border-slate-200 px-2.5 py-1.5 hover:bg-slate-50 transition-colors"
     >
       <span className="flex items-center gap-2">
-        {ref_ && <span className="font-mono text-[10px] font-semibold text-slate-500 shrink-0">{ref_}</span>}
-        {country && <span className="text-[11px] shrink-0">{countryFlag(country)}</span>}
+        {ref_ && <span className="font-mono text-[11px] font-semibold text-slate-500 shrink-0">{ref_}</span>}
+        {country && <span className="text-xs shrink-0">{countryFlag(country)}</span>}
         <span className="text-sm text-slate-800 truncate">{label}</span>
       </span>
-      {sub && <span className="block text-[11px] text-slate-500 truncate">{sub}</span>}
+      {sub && <span className="block text-xs text-slate-500 truncate">{sub}</span>}
     </button>
   )
 }
@@ -393,7 +393,7 @@ function DealForm({
       {allowSubject && (
         <>
           <div>
-            <span className="text-[11px] text-slate-500">What did they buy?</span>
+            <span className="text-xs text-slate-500">What did they buy?</span>
 
             {picked ? (
               <div className="mt-1 flex items-center gap-2 rounded-lg border border-emerald-400 bg-emerald-50 px-2.5 py-2">
@@ -402,7 +402,7 @@ function DealForm({
                 <button
                   type="button"
                   onClick={() => { setPicked(null); setQ('') }}
-                  className="text-[11px] font-medium text-slate-500 hover:text-slate-900 shrink-0"
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 shrink-0"
                 >
                   Change
                 </button>
@@ -470,7 +470,7 @@ function DealForm({
           {picked?.kind === 'external' && (
             <>
               <label className="block">
-                <span className="text-[11px] text-slate-500">What was it?</span>
+                <span className="text-xs text-slate-500">What was it?</span>
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -479,7 +479,7 @@ function DealForm({
                 />
               </label>
               <label className="block">
-                <span className="text-[11px] text-slate-500">Link (optional)</span>
+                <span className="text-xs text-slate-500">Link (optional)</span>
                 <input
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
@@ -495,7 +495,7 @@ function DealForm({
       {/* In a development we broker, the shortlist item is a type — this is
           where the actual apartment gets pinned down. */}
       <label className="block">
-        <span className="text-[11px] text-slate-500">Which apartment did they get?</span>
+        <span className="text-xs text-slate-500">Which apartment did they get?</span>
         <input
           value={unitRef}
           onChange={(e) => setUnitRef(e.target.value)}
@@ -506,11 +506,11 @@ function DealForm({
 
       <div className="grid grid-cols-3 gap-2">
         <label className="block col-span-2">
-          <span className="text-[11px] text-slate-500">Sold for</span>
+          <span className="text-xs text-slate-500">Sold for</span>
           <input type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-slate-500">Currency</span>
+          <span className="text-xs text-slate-500">Currency</span>
           <select value={currency} onChange={(e) => setCurrency(e.target.value as 'USD' | 'LBP')} className={inp}>
             <option value="USD">USD</option>
             <option value="LBP">LBP</option>
@@ -519,7 +519,7 @@ function DealForm({
       </div>
 
       <label className="block">
-        <span className="text-[11px] text-slate-500">Sale date</span>
+        <span className="text-xs text-slate-500">Sale date</span>
         <input type="date" value={closedAt} onChange={(e) => setClosedAt(e.target.value)} className={inp} />
       </label>
 

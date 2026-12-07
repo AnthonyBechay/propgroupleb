@@ -28,7 +28,11 @@ router.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Helper: create JWT token
+/** What is stored for a reset token: its SHA-256, hex (the same shape as the token). */
+function hashResetToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 // Register
 router.post(
   '/register',
@@ -260,9 +264,11 @@ router.post(
     const resetToken = crypto.randomBytes(32).toString('hex');
     const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
+    // Only a hash is stored: a copy of the database must not be a set of
+    // working reset links. The email carries the token itself.
     await prisma.user.update({
       where: { id: user.id },
-      data: { resetToken, resetTokenExpiry },
+      data: { resetToken: hashResetToken(resetToken), resetTokenExpiry },
     });
 
     await sendPasswordResetEmail(user.email, resetToken);
@@ -291,7 +297,7 @@ router.post(
 
     const user = await prisma.user.findFirst({
       where: {
-        resetToken: token,
+        resetToken: hashResetToken(token),
         resetTokenExpiry: { gt: new Date() },
       },
     });

@@ -168,7 +168,16 @@ export function AdminDashboardClient() {
         <EmptyState
           icon={<Building2 className="h-10 w-10" />}
           title="Could not load the dashboard"
-          description="The API did not respond. Refresh to try again."
+          description="The API did not respond."
+          action={
+            <button
+              type="button"
+              onClick={() => load(market)}
+              className="inline-flex min-h-10 items-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              Try again
+            </button>
+          }
         />
       )}
 
@@ -191,7 +200,7 @@ export function AdminDashboardClient() {
               Clients and deals <span className="font-normal text-slate-500">· both markets</span>
             </h2>
             <OverviewView
-              onFocus={(v) => router.push(v === 'list' ? '/admin/clients' : v === 'today' ? '/admin/crm?view=today' : '/admin/crm')}
+              onFocus={(v) => router.push(v === 'list' ? '/admin/clients' : v === 'today' ? '/admin/crm/today' : '/admin/crm')}
             />
           </section>
 
@@ -540,11 +549,11 @@ function FeedRow({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {badge && (
-          <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-semibold', statusColors[badge] ?? 'bg-slate-100 text-slate-600')}>
+          <span className={cn('rounded px-1.5 py-0.5 text-[11px] font-semibold', statusColors[badge] ?? 'bg-slate-100 text-slate-600')}>
             {badge.replace(/_/g, ' ')}
           </span>
         )}
-        <span className="flex items-center gap-0.5 whitespace-nowrap text-[10px] text-slate-500">
+        <span className="flex items-center gap-0.5 whitespace-nowrap text-[11px] text-slate-500">
           <Clock className="h-2.5 w-2.5" />{timeAgo(when)}
         </span>
       </div>
@@ -571,8 +580,8 @@ function WorkRow({ work }: { work: WorkSnapshot }) {
   const items = [
     { href: '/admin/inbox', icon: MessagesSquare, label: 'Chats waiting', value: work.waiting, hint: 'Unread WhatsApp and Instagram', urgent: work.waiting > 0 },
     { href: '/admin/inbox', icon: Hand, label: 'Handed to the team', value: work.handedOver, hint: 'The assistant stepped aside', urgent: work.handedOver > 0 },
-    { href: '/admin/crm', icon: CalendarClock, label: 'Follow-ups due', value: work.followUpsDue, hint: `${work.openLeads} active clients`, urgent: work.followUpsDue > 0 },
-    { href: '/admin/crm', icon: UserPlus, label: 'New clients', value: work.newLeadsThisWeek, hint: 'Last 7 days', urgent: false },
+    { href: '/admin/crm/today', icon: CalendarClock, label: 'Follow-ups due', value: work.followUpsDue, hint: `${work.openLeads} active clients`, urgent: work.followUpsDue > 0 },
+    { href: '/admin/clients', icon: UserPlus, label: 'New clients', value: work.newLeadsThisWeek, hint: 'Last 7 days', urgent: false },
   ]
   return (
     <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
@@ -585,7 +594,7 @@ function WorkRow({ work }: { work: WorkSnapshot }) {
           <div className="mt-0.5 text-xs text-slate-500">{i.hint}</div>
         </Link>
       ))}
-      <Link href="/admin/settings/assistant" className={cn(tile(work.ai.exhausted), 'col-span-2 lg:col-span-1')}>
+      <Link href="/admin/settings/ai-usage" className={cn(tile(work.ai.exhausted), 'col-span-2 lg:col-span-1')}>
         <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Bot className="h-4 w-4" />AI spend, 24 h</div>
         <div className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">${work.ai.todayUsd.toFixed(2)}</div>
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">

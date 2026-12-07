@@ -167,7 +167,7 @@ export default function BrokersPage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-slate-900">
                       {b.name}{b.company && <span className="font-normal text-slate-500"> · {b.company}</span>}
-                      {!b.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500">Inactive</span>}
+                      {!b.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">Inactive</span>}
                     </p>
                     <p className="mt-0.5 text-sm text-slate-600">
                       {b.takes === 'SELLER_SIDE' ? "Takes the seller's side" : b.takes === 'BUYER_SIDE' ? "Takes the buyer's side" : `${b.sharePct}% of our commission`}{[b.phone, b.email].filter(Boolean).length > 0 && ` · ${[b.phone, b.email].filter(Boolean).join(' · ')}`}

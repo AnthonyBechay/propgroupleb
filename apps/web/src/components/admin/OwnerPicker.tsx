@@ -213,7 +213,7 @@ function NewClientInline({
       {error && <p className="text-xs text-red-600">{error}</p>}
       <input value={name} onChange={(e) => setName(e.target.value)} className={cls} placeholder="Client name" />
       <input value={phone} onChange={(e) => setPhone(e.target.value)} className={cls} placeholder="Phone (optional)" />
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Added as a seller. You can complete their details in the CRM later.
       </p>
       <div className="flex gap-2">

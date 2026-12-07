@@ -4,7 +4,7 @@ import { SubmitPropertyForm } from './SubmitPropertyForm'
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'
 
 export const metadata = {
-  title: 'List Your Property Free — 0% Commission | PropGroup Lebanon',
+  title: { absolute: 'List Your Property Free — 0% Commission | PropGroup Lebanon' },
   description:
     'Sell or rent your apartment in Lebanon with zero commission. Fill the form, our team reviews and publishes your property on PropGroup — free for both you and the buyer.',
   alternates: { canonical: `${SITE_URL}/list-your-property` },

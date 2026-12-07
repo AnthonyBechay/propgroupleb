@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
 import { PropertyImageGallery } from '@/components/PropertyImageGallery'
@@ -19,19 +20,12 @@ async function getSharedResource(token: string): Promise<{ property: any; share:
     // New scoped share endpoint — supports PROPERTY / UNIT / UNIT_OPTION scopes
     // and falls back to legacy Property.shareToken internally.
     const res = await fetch(`${API_BASE_URL}/api/share/${token}`, { cache: 'no-store' })
-    if (res.ok) {
-      const json = await res.json()
-      const data = json.data ?? json
-      if (data?.property) return data
-    }
-    // Ultimate fallback to legacy endpoint (kept for old links that may hit this page)
-    const legacy = await fetch(`${API_BASE_URL}/api/properties/shared/${token}`, { cache: 'no-store' })
-    if (!legacy.ok) return null
-    const legacyJson = await legacy.json()
-    return {
-      property: legacyJson.data,
-      share: { scope: 'PROPERTY', unitId: null, unitOptionId: null },
-    }
+    if (!res.ok) return null
+    const json = await res.json()
+    const data = json.data ?? json
+    // (A fallback to /api/properties/shared/:token used to follow. That route
+    // no longer exists, so every bad link cost a second request for a 404.)
+    return data?.property ? data : null
   } catch {
     return null
   }
@@ -105,6 +99,29 @@ function deriveProjectStats(property: any) {
     bedroomsDisplay: beds.length ? formatRange(Math.min(...beds), Math.max(...beds)) : '—',
     bathroomsDisplay: baths.length ? formatRange(Math.min(...baths), Math.max(...baths)) : '—',
     areaDisplay: areas.length ? formatRange(Math.min(...areas), Math.max(...areas)) : '—',
+  }
+}
+
+/**
+ * A share link is sent on WhatsApp, which draws its preview from these tags:
+ * without them every link showed the site's generic title and no photo.
+ * Never indexed — the link is for the client it was sent to.
+ */
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params
+  const shared = await getSharedResource(token)
+  const robots = { index: false, follow: false }
+  if (!shared) return { title: 'Link not found', robots }
+  const p = shared.property
+  const title: string = p.title || 'Property'
+  const place = [p.neighborhood, p.city].filter(Boolean).join(', ')
+  const image = Array.isArray(p.images) && p.images[0] ? normalizeFileUrl(p.images[0]) : undefined
+  return {
+    title,
+    description: place ? `${title} — ${place}` : title,
+    robots,
+    referrer: 'no-referrer',
+    openGraph: { title, description: place || undefined, images: image ? [image] : undefined, type: 'website' },
   }
 }
 

@@ -115,7 +115,7 @@ export function ShareShortlistModal({
                       >
                         {iconFor(o.subject?.kind)}
                         {o.subject?.ref && (
-                          <span className="font-mono text-[10px] font-semibold text-slate-500 shrink-0">
+                          <span className="font-mono text-[11px] font-semibold text-slate-500 shrink-0">
                             {o.subject.ref}
                           </span>
                         )}

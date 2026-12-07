@@ -999,7 +999,8 @@ router.get(
         ],
       },
       orderBy: [{ updatedAt: 'desc' }],
-      take: Number(q.limit ?? 400),
+      // Bounded: the query string is not a licence to read the whole table at once.
+      take: Math.min(1000, Math.max(1, Number(q.limit) || 400)),
       include: {
         lead: {
           select: {

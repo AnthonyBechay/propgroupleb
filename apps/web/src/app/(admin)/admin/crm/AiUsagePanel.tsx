@@ -44,7 +44,7 @@ export function AiUsagePanel() {
           <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
             <Bot className="h-3.5 w-3.5 text-slate-300" /> AI usage
           </h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">Model spend over the last {u.days} days</p>
+          <p className="text-xs text-slate-500 mt-0.5">Model spend over the last {u.days} days</p>
         </div>
         <p className="text-lg font-bold text-slate-900 tabular-nums">{usd(u.totalUsd)}</p>
       </div>

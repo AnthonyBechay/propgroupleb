@@ -4,9 +4,9 @@ import { ConfirmDialog } from '@/components/admin/ui/ConfirmDialog'
 
 export function StatusPill({ status }: { status: 'SIGNED' | 'VOID' }) {
   return status === 'VOID' ? (
-    <span className="shrink-0 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">VOID</span>
+    <span className="shrink-0 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700">VOID</span>
   ) : (
-    <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">SIGNED</span>
+    <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-700">SIGNED</span>
   )
 }
 

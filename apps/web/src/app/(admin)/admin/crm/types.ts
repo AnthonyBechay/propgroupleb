@@ -779,7 +779,10 @@ export const DEFAULT_COMMISSION_RATE = 0.025
 /** Standard terms for an estimate: 2.5% + 2.5% in Lebanon, 5.9% from the developer abroad. */
 const FORECAST_RATE = { LEBANON: 0.05, INTERNATIONAL: 0.059 } as const
 
-export function dealCommission(d: Deal | Opportunity): { usd: number; forecast: boolean } | null {
+/** Settings → Commission, as GET /api/finance/commission/settings returns it. */
+export type CommissionRates = Record<'LEBANON' | 'INTERNATIONAL', { sellerPct: number; buyerPct: number }>
+
+export function dealCommission(d: Deal | Opportunity, rates?: CommissionRates | null): { usd: number; forecast: boolean } | null {
   if (d.commissionUsd != null) return { usd: d.commissionUsd, forecast: false }
   const price = d.soldPrice ?? d.subject?.price ?? null
   if (price == null) return null
@@ -789,7 +792,10 @@ export function dealCommission(d: Deal | Opportunity): { usd: number; forecast: 
   // The deal's own rates, else the standard terms for where the property is
   // (Settings → Commission holds the real defaults; these mirror them).
   const country = d.subject?.country ?? ('lead' in d ? d.lead.market : null)
-  const standard = country && country !== 'LEBANON' ? FORECAST_RATE.INTERNATIONAL : FORECAST_RATE.LEBANON
+  const abroad = Boolean(country && country !== 'LEBANON')
+  // The office's own defaults when the page has them; the built-in mirror otherwise.
+  const set = rates?.[abroad ? 'INTERNATIONAL' : 'LEBANON']
+  const standard = set ? ((set.sellerPct ?? 0) + (set.buyerPct ?? 0)) / 100 : abroad ? FORECAST_RATE.INTERNATIONAL : FORECAST_RATE.LEBANON
   const rate = d.sellerPct != null || d.buyerPct != null
     ? ((d.sellerPct ?? 0) + (d.buyerPct ?? 0)) / 100
     : standard

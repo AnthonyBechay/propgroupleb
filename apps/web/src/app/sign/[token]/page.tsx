@@ -4,7 +4,7 @@ import { SignFromLink } from './SignFromLink'
 // A client's personal signing link: never indexed, never cached, and the token
 // never leaks to another site through the Referer header.
 export const metadata: Metadata = {
-  title: 'Viewing agreement · PropGroup',
+  title: { absolute: 'Viewing agreement · PropGroup' },
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 }

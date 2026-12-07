@@ -127,6 +127,21 @@ router.get(
     const viaBuilding = market ? { building: { is: countryWhere } } : {};
     const siteWhere = market ? { site: market } : {};
 
+    // "Live" means what a visitor can actually see: ACTIVE, PUBLIC, and on a
+    // property that is not hidden. Counting every ACTIVE row included hidden
+    // listings and listings on hidden properties. A listing may hang off its
+    // unit rather than its building, so both paths are checked — the building
+    // path alone dropped unit listings from the per-market numbers.
+    const notHidden = { visibility: { not: 'HIDDEN' as const } };
+    const liveListingWhere = {
+      status: 'ACTIVE' as const,
+      visibility: 'PUBLIC' as const,
+      OR: [
+        { building: { is: { ...notHidden, ...countryWhere } } },
+        { buildingId: null, unit: { is: { building: { is: { ...notHidden, ...countryWhere } } } } },
+      ],
+    };
+
     const [
       totalUsers,
       totalBuildings,
@@ -171,12 +186,7 @@ router.get(
       prisma.contactMessage.count({ where: { site: null } }),
       prisma.propertyDocument.count({ where: market ? { building: { is: countryWhere } } : {} }),
       prisma.unit.count({ where: market ? { building: { is: countryWhere } } : {} }),
-      prisma.listing.count({
-        where: {
-          status: 'ACTIVE',
-          ...(market ? { building: { is: countryWhere } } : {}),
-        },
-      }),
+      prisma.listing.count({ where: liveListingWhere }),
       prisma.building.aggregate({ where: countryWhere, _sum: { views: true } }),
       prisma.user.count({ where: { createdAt: { gte: sevenDaysAgo } } }),
       prisma.propertyInquiry.count({ where: { ...viaBuilding, createdAt: { gte: sevenDaysAgo } } }),
@@ -230,7 +240,12 @@ router.get(
       prisma.building.groupBy({ by: ['status'], where: countryWhere, _count: { status: true } }),
       prisma.building.groupBy({ by: ['country'], _count: { _all: true } }),
       prisma.unit.groupBy({ by: ['buildingId'], _count: { _all: true } }),
-      prisma.listing.groupBy({ by: ['buildingId'], where: { status: 'ACTIVE' }, _count: { _all: true } }),
+      // Every live listing with the country it is sold in (via its building or
+      // its unit's). Bounded by the live catalogue, a few hundred rows.
+      prisma.listing.findMany({
+        where: { ...liveListingWhere, OR: [{ building: { is: notHidden } }, { buildingId: null, unit: { is: { building: { is: notHidden } } } }] },
+        select: { building: { select: { country: true } }, unit: { select: { building: { select: { country: true } } } } },
+      }),
       prisma.propertyInquiry.groupBy({ by: ['buildingId'], _count: { _all: true } }),
       prisma.building.groupBy({ by: ['country'], _count: { _all: true }, _sum: { views: true } }),
       workSnapshot(market),
@@ -261,7 +276,7 @@ router.get(
       if (r.buildingId) rollup[bucketOf(countryOf.get(r.buildingId))].units += r._count._all;
     }
     for (const r of listingsByCountryRaw) {
-      if (r.buildingId) rollup[bucketOf(countryOf.get(r.buildingId))].activeListings += r._count._all;
+      rollup[bucketOf(r.building?.country ?? r.unit?.building?.country)].activeListings += 1;
     }
     for (const r of inquiriesByCountryRaw) {
       if (r.buildingId) rollup[bucketOf(countryOf.get(r.buildingId))].inquiries += r._count._all;
@@ -350,7 +365,9 @@ router.get(
       prisma.lead.groupBy({ by: ['source'], where: { ...leadScope, createdAt: { gte: since } }, _count: { _all: true } }),
       prisma.lead.groupBy({ by: ['status'], where: leadScope, _count: { _all: true } }),
       prisma.lead.count({ where: { ...leadScope, createdAt: { gte: since } } }),
-      prisma.lead.count({ where: { ...leadScope, status: 'WON', closedAt: { gte: since } } }),
+      // Deals, not clients: a client's status stops saying WON the moment they
+      // start another deal, and two sales to one client are two deals.
+      prisma.leadOpportunity.count({ where: { stage: 'WON', closedAt: { gte: since }, lead: { is: leadScope } } }),
       prisma.conversation.groupBy({ by: ['channel'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
       prisma.chatMessage.count({ where: { direction: 'IN', createdAt: { gte: since } } }),
       prisma.chatMessage.groupBy({ by: ['origin'], where: { direction: 'OUT', createdAt: { gte: since } }, _count: { _all: true } }),

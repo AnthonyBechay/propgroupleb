@@ -305,9 +305,9 @@ function Section({
         <div className="flex items-center gap-2">
           <span className={t.head}>{icon}</span>
           <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-          <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${t.badge}`}>{count}</span>
+          <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full ${t.badge}`}>{count}</span>
         </div>
-        <p className="text-[11px] text-slate-500 mt-0.5">{hint}</p>
+        <p className="text-xs text-slate-500 mt-0.5">{hint}</p>
       </div>
       <ul className="divide-y divide-slate-50 max-h-[280px] overflow-y-auto">{children}</ul>
     </section>
@@ -329,10 +329,10 @@ function Row({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-medium text-slate-900 truncate">{lead.name}</span>
-            <span className="text-[10px] shrink-0">{lead.market === 'INTERNATIONAL' ? '🌍' : '🇱🇧'}</span>
+            <span className="text-[11px] shrink-0">{lead.market === 'INTERNATIONAL' ? '🌍' : '🇱🇧'}</span>
           </div>
           {(meta || detail) && (
-            <p className="text-[11px] text-slate-500 truncate">
+            <p className="text-xs text-slate-500 truncate">
               {[meta, detail].filter(Boolean).join(' · ')}
             </p>
           )}

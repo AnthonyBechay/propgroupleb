@@ -326,7 +326,7 @@ function Divider({ pinnedCount, restCount }: { pinnedCount: number; restCount: n
   return (
     <div className="flex items-center gap-3 pb-2 pt-1" aria-label="Pinned above, automatic below">
       <span className="h-px flex-1 bg-slate-300" />
-      <span className="text-center text-[11px] font-medium uppercase tracking-wide text-slate-500">
+      <span className="text-center text-xs font-medium uppercase tracking-wide text-slate-500">
         {pinnedCount} pinned ↑ · ↓ {restCount} automatic, most recently edited first
       </span>
       <span className="h-px flex-1 bg-slate-300" />

@@ -110,9 +110,10 @@ export function SignFromLink({ token }: { token: string }) {
   return (
     <Shell>
       {agreement.agentName && (
-        <p className="mb-3 text-sm text-slate-600">
-          Sent to you by {agreement.agentName}, PropGroup. <span dir="rtl" lang="ar">أرسلها لك {agreement.agentName} من PropGroup.</span>
-        </p>
+        <div className="mb-3 flex flex-wrap justify-between gap-x-4 gap-y-0.5 text-xs text-slate-500 sm:text-sm">
+          <p>Sent to you by {agreement.agentName}, PropGroup</p>
+          <p dir="rtl" lang="ar">أرسلها لك {agreement.agentName} من PropGroup</p>
+        </div>
       )}
       <AgreementSignForm
         terms={agreement}
@@ -129,7 +130,7 @@ export function SignFromLink({ token }: { token: string }) {
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="min-h-screen bg-slate-50 px-3 sm:px-6">
-      <div className="mx-auto max-w-4xl pb-16 pt-4 sm:pt-8">{children}</div>
+      <div className="mx-auto max-w-4xl pb-6 pt-3 sm:pb-16 sm:pt-8">{children}</div>
     </main>
   )
 }

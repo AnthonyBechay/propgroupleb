@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/toast'
-import { MoveMenu, type ClientMove } from './DealBoard'
+import { MoveMenu, type ClientMove } from './DealMenus'
 import { BookViewingModal, type StartStage } from './BookViewingModal'
 import { type Lead, type LeadType, stageLabel } from './types'
 

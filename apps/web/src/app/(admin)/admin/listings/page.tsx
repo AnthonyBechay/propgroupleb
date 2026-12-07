@@ -335,9 +335,9 @@ export default function AdminListingsPage() {
                           entirely behind a sentence. */}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="shrink-0 text-[11px]" title={countryOf(l)}>{countryFlag(countryOf(l))}</span>
+                          <span className="shrink-0 text-xs" title={countryOf(l)}>{countryFlag(countryOf(l))}</span>
                           {l.building?.ref && (
-                            <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                            <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
                               {l.building.ref}
                             </span>
                           )}
@@ -379,7 +379,7 @@ export default function AdminListingsPage() {
                           )}
                         </span>
                         {l.negotiable && (
-                          <span className="text-[11px] font-medium text-emerald-600">negotiable</span>
+                          <span className="text-xs font-medium text-emerald-600">negotiable</span>
                         )}
                         <span className={cn('rounded px-2 py-0.5 text-xs font-medium', status.cls)}>
                           {status.label}

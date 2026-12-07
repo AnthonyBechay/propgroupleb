@@ -760,7 +760,7 @@ function PlansSection({ plans, busy, onReceived, onEdit }: { plans: PlanRow[]; b
     <section className="rounded-2xl border border-slate-200 bg-white p-4">
       <h2 className="text-sm font-semibold text-slate-900">
         <BellRing className="-mt-0.5 mr-1 inline h-4 w-4 text-slate-500" />Payment plans
-        {chase.length > 0 && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">{chase.length} to chase</span>}
+        {chase.length > 0 && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white">{chase.length} to chase</span>}
       </h2>
       <p className="mt-0.5 text-xs text-slate-500">
         When each client&apos;s payments reach the point we are paid at. Red: that month has passed — ask the developer for the commission.
@@ -940,7 +940,7 @@ function RecurringSection({ apiUrl, onChanged }: { apiUrl: string; onChanged: ()
               {editing === r.id ? form : (
                 <div className={`flex items-center gap-2 ${r.active ? '' : 'opacity-60'}`}>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm text-slate-900">{r.description || SHORT_LABEL[r.category]}{!r.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">Paused</span>}</p>
+                    <p className="truncate text-sm text-slate-900">{r.description || SHORT_LABEL[r.category]}{!r.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Paused</span>}</p>
                     <p className="text-xs text-slate-500">
                       {SHORT_LABEL[r.category]} · on {dayLabel(r.dayOfMonth)} · from {monthYear(r.startsOn)}{r.endsOn ? ` to ${monthYear(r.endsOn)}` : ''}
                       {r.market ? ` · ${r.market === 'LEBANON' ? 'Lebanon' : 'International'}` : ''}

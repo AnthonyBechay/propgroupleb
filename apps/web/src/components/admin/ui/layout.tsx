@@ -36,7 +36,7 @@ export function PageHeader({
   className?: string
 }) {
   return (
-    <div className={cn('mb-5', className)}>
+    <div className={cn('mb-6', className)}>
       {crumbs && crumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className="mb-2">
           <ol className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
@@ -70,7 +70,7 @@ export function PageHeader({
               <h1 className="truncate text-xl font-bold text-slate-900 sm:text-2xl">{title}</h1>
               {meta}
             </div>
-            {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+            {description && <p className="mt-1 max-w-prose text-sm leading-relaxed text-slate-500">{description}</p>}
           </div>
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -396,12 +396,13 @@ export function StatCard({
 }) {
   const body = (
     <>
-      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">{icon}{label}</div>
-      <div className={cn('mt-0.5 text-xl font-bold', accent ?? 'text-slate-900')}>{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-slate-500">{hint}</div>}
+      {/* slate-500, not 400: the label is the only thing that says what the number is. */}
+      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">{icon}{label}</div>
+      <div className={cn('mt-1 text-xl font-bold tabular-nums sm:text-2xl', accent ?? 'text-slate-900')}>{value}</div>
+      {hint && <div className="mt-0.5 text-xs leading-snug text-slate-500">{hint}</div>}
     </>
   )
-  const cls = 'rounded-xl border border-slate-200 bg-white p-3'
+  const cls = 'rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4'
   return href
     ? <Link href={href} className={cn(cls, 'block transition-colors hover:border-slate-300 hover:bg-slate-50')}>{body}</Link>
     : <div className={cls}>{body}</div>

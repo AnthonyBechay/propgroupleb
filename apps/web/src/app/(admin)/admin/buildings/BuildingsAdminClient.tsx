@@ -589,22 +589,22 @@ function PropertyCell({ b, hidden }: { b: any; hidden: boolean }) {
       )}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="shrink-0 text-[11px]" title={b.country ?? 'LEBANON'}>{countryFlag(b.country)}</span>
+          <span className="shrink-0 text-xs" title={b.country ?? 'LEBANON'}>{countryFlag(b.country)}</span>
           {b.ref && (
-            <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+            <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500">
               {b.ref}
             </span>
           )}
           <p className="truncate text-sm font-medium text-slate-900">{b.title}</p>
           {b.featured && <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" />}
           {hidden && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-slate-100 px-1.5 text-[10px] font-semibold text-slate-600">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-slate-100 px-1.5 text-[11px] font-semibold text-slate-600">
               <EyeOff className="h-3 w-3" /> Hidden
             </span>
           )}
           {b.source === 'OWNER' && (
             <span
-              className="shrink-0 rounded border border-teal-200 bg-teal-50 px-1.5 text-[10px] font-semibold text-teal-700"
+              className="shrink-0 rounded border border-teal-200 bg-teal-50 px-1.5 text-[11px] font-semibold text-teal-700"
               title="Came in through the public owner-submission form"
             >
               Owner
@@ -612,7 +612,7 @@ function PropertyCell({ b, hidden }: { b: any; hidden: boolean }) {
           )}
         </div>
         <div className="mt-0.5 flex items-center gap-2">
-          <span className="rounded border border-slate-200 px-1.5 text-[10px] text-slate-500">
+          <span className="rounded border border-slate-200 px-1.5 text-[11px] text-slate-500">
             {KIND_LABELS[b.kind] ?? b.kind}
           </span>
           {mix && <span className="truncate text-xs text-slate-500">{mix}</span>}

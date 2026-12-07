@@ -179,7 +179,7 @@ export function UnitOptions({
                       </span>
                     )}
                     {o.initialPayment != null && (
-                      <span className="text-[10px] text-zinc-500 bg-zinc-100 px-1.5 py-px rounded">
+                      <span className="text-[11px] text-zinc-500 bg-zinc-100 px-1.5 py-px rounded">
                         {firstPaymentText(o.initialPayment, o.currency)} down
                       </span>
                     )}
@@ -233,15 +233,15 @@ function OptionForm({
     <div className="rounded-lg border border-zinc-300 bg-zinc-50 p-2.5 space-y-2 mb-1">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <label className="block sm:col-span-2">
-          <span className="text-[11px] text-zinc-500">Option name</span>
+          <span className="text-xs text-zinc-500">Option name</span>
           <input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Turnkey" className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-zinc-500">Price / m²</span>
+          <span className="text-xs text-zinc-500">Price / m²</span>
           <input type="number" min="0" value={f.pricePerSqm} onChange={(e) => set('pricePerSqm', e.target.value)} className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-zinc-500">Currency</span>
+          <span className="text-xs text-zinc-500">Currency</span>
           <select value={f.currency} onChange={(e) => set('currency', e.target.value)} className={inp}>
             <option value="USD">USD</option>
             <option value="LBP">LBP</option>
@@ -250,11 +250,11 @@ function OptionForm({
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
         <label className="block">
-          <span className="text-[11px] text-zinc-500">First payment %</span>
+          <span className="text-xs text-zinc-500">First payment %</span>
           <input type="number" min="0" max="100" value={f.initialPayment} onChange={(e) => set('initialPayment', e.target.value)} className={inp} />
         </label>
         <div className="block sm:col-span-3">
-          <span className="text-[11px] text-zinc-500">View</span>
+          <span className="text-xs text-zinc-500">View</span>
           <FinishViewPicker value={views} onChange={setViews} />
           {f.description && (
             <p className="mt-1.5 flex items-center gap-1 text-xs text-zinc-500">

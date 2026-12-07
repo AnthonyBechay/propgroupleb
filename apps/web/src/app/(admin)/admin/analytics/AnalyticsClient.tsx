@@ -43,7 +43,8 @@ const SOURCE_LABEL: Record<string, string> = {
 const STATUS_ORDER = ['NEW', 'ACTIVE', 'VIEWING', 'NEGOTIATING', 'WON', 'LOST', 'ARCHIVED']
 const STATUS_LABEL: Record<string, string> = {
   NEW: 'New', ACTIVE: 'Active', VIEWING: 'Viewing', NEGOTIATING: 'Negotiating',
-  WON: 'Won', LOST: 'Lost', ARCHIVED: 'Archived',
+  // A client's status is a relationship: you win a deal, not a person.
+  WON: 'Past client', LOST: 'Lost', ARCHIVED: 'Archived',
   DRAFT: 'Draft', UNDER_OFFER: 'Under offer', CLOSED: 'Closed',
 }
 const MARKET_SITE: Record<Market, string> = { all: 'Both websites', LEBANON: 'propgrouplb.com', INTERNATIONAL: 'propgrp.com' }
@@ -60,6 +61,7 @@ export function AnalyticsClient({ market }: { market: Market }) {
   const [data, setData] = useState<Analytics | null>(null)
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -73,7 +75,7 @@ export function AnalyticsClient({ market }: { market: Market }) {
       .catch(() => { if (!cancelled) setFailed(true) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [market, days])
+  }, [market, days, attempt])
 
   const site = market === 'all' ? null : market
   const chatsTotal = data?.chats.newConversations.reduce((s, c) => s + c.count, 0) ?? 0
@@ -121,7 +123,16 @@ export function AnalyticsClient({ market }: { market: Market }) {
       />
 
       {failed && (
-        <EmptyState icon={<BarChart3 className="h-10 w-10" />} title="Could not load analytics" description="The API did not respond. Refresh to try again." />
+        <EmptyState
+          icon={<BarChart3 className="h-10 w-10" />}
+          title="Could not load analytics"
+          description="The API did not respond."
+          action={
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className="inline-flex min-h-10 items-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800">
+              Try again
+            </button>
+          }
+        />
       )}
 
       {loading && !data && !failed && (
@@ -134,7 +145,7 @@ export function AnalyticsClient({ market }: { market: Market }) {
         <div className={cn('space-y-6 transition-opacity', loading && 'opacity-50')}>
           {/* Clients */}
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
-            <StatCard icon={<UserPlus className="h-4 w-4" />} label="New clients" value={data.leads.newInPeriod} hint={`Last ${data.days} days`} href="/admin/crm" />
+            <StatCard icon={<UserPlus className="h-4 w-4" />} label="New clients" value={data.leads.newInPeriod} hint={`Last ${data.days} days`} href="/admin/clients" />
             <StatCard icon={<Trophy className="h-4 w-4" />} label="Deals won" value={data.leads.wonInPeriod} accent="text-emerald-600" hint={`Last ${data.days} days`} />
             <StatCard icon={<MessagesSquare className="h-4 w-4" />} label="New chats" value={chatsTotal}
               hint={`${channelCount('WHATSAPP')} WhatsApp · ${channelCount('INSTAGRAM')} Instagram`} href="/admin/inbox" />
@@ -232,7 +243,7 @@ function MonthlyChart({ rows }: { rows: Array<{ label: string; leads: number; in
             <div className="flex h-full w-full items-end justify-center gap-1">
               {([['leads', r.leads, 'bg-slate-800'], ['inquiries', r.inquiries, 'bg-sky-500']] as const).map(([k, v, tone]) => (
                 <div key={k} className="flex h-full w-1/2 max-w-7 flex-col items-center justify-end">
-                  <span className="mb-0.5 text-[11px] font-semibold tabular-nums text-slate-600">{v || ''}</span>
+                  <span className="mb-0.5 text-xs font-semibold tabular-nums text-slate-600">{v || ''}</span>
                   <div className={cn('w-full rounded-t', tone)} style={{ height: `${(v / max) * 85}%`, minHeight: v ? 3 : 0 }} />
                 </div>
               ))}

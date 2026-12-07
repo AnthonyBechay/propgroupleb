@@ -881,7 +881,7 @@ export function SeoSection({
         {/* A search preview, because nobody can picture a meta description. */}
         {(f.metaTitle || f.metaDescription) && (
           <div className="rounded-lg border border-slate-200 bg-white p-4">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
               Google preview
             </p>
             <p className="truncate text-sm text-[#1a0dab]">{f.metaTitle || f.title}</p>

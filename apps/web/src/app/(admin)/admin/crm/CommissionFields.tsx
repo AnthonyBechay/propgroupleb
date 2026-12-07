@@ -150,17 +150,17 @@ export function CommissionFields({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Commission</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Commission</p>
 
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="text-[11px] text-slate-500">From the seller, %</span>
+          <span className="text-xs text-slate-500">From the seller, %</span>
           <input type="number" min="0" max="100" step="0.1" inputMode="decimal" value={t.sellerPct}
             placeholder={defaults ? `${defaults.sellerPct} (${from})` : ''}
             onChange={(e) => set({ sellerPct: e.target.value })} className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-slate-500">From the buyer, %</span>
+          <span className="text-xs text-slate-500">From the buyer, %</span>
           <input type="number" min="0" max="100" step="0.1" inputMode="decimal" value={t.buyerPct}
             placeholder={defaults ? `${defaults.buyerPct} (${from})` : ''}
             onChange={(e) => set({ buyerPct: e.target.value })} className={inp} />
@@ -168,7 +168,7 @@ export function CommissionFields({
       </div>
 
       <label className="block">
-        <span className="text-[11px] text-slate-500">
+        <span className="text-xs text-slate-500">
           Our commission (USD){!t.commissionTyped && auto != null ? ` — ${seller + buyer}% of the price` : ''}
         </span>
         <input type="number" min="0" inputMode="decimal"
@@ -177,14 +177,14 @@ export function CommissionFields({
           onChange={(e) => set({ commission: e.target.value, commissionTyped: true })} className={inp} />
         {t.commissionTyped && auto != null && Number(t.commission) !== auto && (
           <button type="button" onClick={() => set({ commissionTyped: false, commission: '' })}
-            className="mt-0.5 text-[11px] text-slate-500 underline decoration-dotted hover:text-slate-800">
+            className="mt-0.5 text-xs text-slate-500 underline decoration-dotted hover:text-slate-800">
             Use the rates instead ({money(auto)})
           </button>
         )}
       </label>
 
       <label className="block">
-        <span className="text-[11px] text-slate-500">Broker</span>
+        <span className="text-xs text-slate-500">Broker</span>
         <select value={t.brokerId} className={inp}
           onChange={(e) => {
             const b = brokers.find((x) => x.id === e.target.value)
@@ -199,7 +199,7 @@ export function CommissionFields({
       {t.brokerId && (
         <div className="grid grid-cols-3 gap-2">
           <label className={`block ${t.brokerTakes === 'SHARE' ? 'col-span-2' : 'col-span-3'}`}>
-            <span className="text-[11px] text-slate-500">He takes</span>
+            <span className="text-xs text-slate-500">He takes</span>
             <select value={t.brokerTakes} onChange={(e) => set({ brokerTakes: e.target.value as BrokerTakes })} className={inp}>
               <option value="SHARE">A share of our commission</option>
               <option value="SELLER_SIDE">The seller&apos;s side — he brought the seller</option>
@@ -208,7 +208,7 @@ export function CommissionFields({
           </label>
           {t.brokerTakes === 'SHARE' && (
             <label className="block">
-              <span className="text-[11px] text-slate-500">Share, %</span>
+              <span className="text-xs text-slate-500">Share, %</span>
               <input type="number" min="0" max="100" step="1" inputMode="decimal" value={t.brokerPct}
                 onChange={(e) => set({ brokerPct: e.target.value })} className={inp} />
             </label>
@@ -216,20 +216,20 @@ export function CommissionFields({
         </div>
       )}
       {t.brokerId && commission != null && (
-        <p className="text-[11px] text-slate-600">
+        <p className="text-xs text-slate-600">
           Broker gets {money(cut ?? 0)}{t.brokerTakes !== 'SHARE' ? ` (${t.brokerTakes === 'SELLER_SIDE' ? seller : buyer}% of the price)` : ''} · we keep <strong>{money(commission - (cut ?? 0))}</strong>
         </p>
       )}
 
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="text-[11px] text-slate-500">We are paid once they have paid, %</span>
+          <span className="text-xs text-slate-500">We are paid once they have paid, %</span>
           <input type="number" min="0" max="100" step="1" inputMode="decimal" value={t.payoutAtPct}
             placeholder={defaults ? `${defaults.payoutAtPct || 0}${defaults.payoutAtPct ? '' : ' = on closing'}` : ''}
             onChange={(e) => set({ payoutAtPct: e.target.value })} className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-slate-500">They have paid so far, %</span>
+          <span className="text-xs text-slate-500">They have paid so far, %</span>
           <input type="number" min="0" max="100" step="1" inputMode="decimal" value={t.paidPct}
             placeholder="0"
             onChange={(e) => set({ paidPct: e.target.value })} className={inp} />
@@ -237,20 +237,20 @@ export function CommissionFields({
       </div>
       {threshold > 0 && (
         <>
-          <p className="pt-1 text-[11px] font-semibold text-slate-600">Their payment plan</p>
+          <p className="pt-1 text-xs font-semibold text-slate-600">Their payment plan</p>
           <div className="grid grid-cols-3 gap-2">
             <label className="block">
-              <span className="text-[11px] text-slate-500">Down payment, %</span>
+              <span className="text-xs text-slate-500">Down payment, %</span>
               <input type="number" min="0" max="100" step="1" inputMode="decimal" value={t.downPaymentPct} placeholder="20"
                 onChange={(e) => set({ downPaymentPct: e.target.value })} className={inp} />
             </label>
             <label className="block">
-              <span className="text-[11px] text-slate-500">Then monthly for</span>
+              <span className="text-xs text-slate-500">Then monthly for</span>
               <input type="number" min="0" max="240" step="1" inputMode="numeric" value={t.planMonths} placeholder="36 months"
                 onChange={(e) => set({ planMonths: e.target.value })} className={inp} />
             </label>
             <label className="block">
-              <span className="text-[11px] text-slate-500">Down payment on</span>
+              <span className="text-xs text-slate-500">Down payment on</span>
               <input type="date" value={t.planStartAt} onChange={(e) => set({ planStartAt: e.target.value })} className={inp} />
             </label>
           </div>
@@ -287,17 +287,17 @@ function PlanLine({ threshold, paid, price, down, months, start }: {
   threshold: number; paid: number; price: number | null; down: number; months: number; start: string
 }) {
   if (paid >= threshold) {
-    return <p className="text-[11px] text-emerald-700">They have paid {paid}% — past the {threshold}%, so the commission is due. Ask the developer for it.</p>
+    return <p className="text-xs text-emerald-700">They have paid {paid}% — past the {threshold}%, so the commission is due. Ask the developer for it.</p>
   }
   const at = expectedPayout(threshold, down, months, start)
   if (!at) {
-    return <p className="text-[11px] text-amber-700">Commission is due when they reach {threshold}% (now {paid}%). Add the plan to know when.</p>
+    return <p className="text-xs text-amber-700">Commission is due when they reach {threshold}% (now {paid}%). Add the plan to know when.</p>
   }
   const monthly = months > 0 ? (100 - down) / months : 0
   const late = at.getTime() <= Date.now()
   const when = at.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   return (
-    <p className={`text-[11px] ${late ? 'font-semibold text-red-700' : 'text-slate-600'}`}>
+    <p className={`text-xs ${late ? 'font-semibold text-red-700' : 'text-slate-600'}`}>
       {price != null && `${money((price * down) / 100)} down, then ${monthly ? `${money((price * monthly) / 100)} a month` : 'nothing monthly'}. `}
       {late
         ? `They should have reached ${threshold}% by ${when} — chase the developer for the commission.`
@@ -327,5 +327,5 @@ export function PayoutLine({ deal: d }: { deal: Opportunity }) {
           : `Waiting — they have paid ${d.paidPct ?? 0}% of the ${d.payoutAtPct}% we are paid at`
         : 'Paid when the sale closes'
   const cls = status === 'RECEIVED' ? 'text-emerald-700 bg-emerald-50' : status === 'DUE' || late ? 'text-red-700 bg-red-50' : 'text-amber-800 bg-amber-50'
-  return <p className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${cls}`}>{text}</p>
+  return <p className={`mt-1 inline-block rounded px-1.5 py-0.5 text-xs font-medium ${cls}`}>{text}</p>
 }

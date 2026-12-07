@@ -77,7 +77,7 @@ export function FinishingTable({
       {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
       <table className="w-full min-w-[640px] text-sm">
         <thead>
-          <tr className="border-b border-slate-200 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <tr className="border-b border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <th className="py-2 pr-3 font-semibold">Finishing</th>
             <th className="py-2 pr-3 font-semibold">View</th>
             <th className="py-2 pr-3 text-right font-semibold">Price / m²</th>

@@ -89,7 +89,7 @@ export function AdsPanel() {
           <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
             <Megaphone className="h-3.5 w-3.5 text-slate-300" /> Meta ads
           </h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">What each ad cost, and the clients and deals it produced</p>
+          <p className="text-xs text-slate-500 mt-0.5">What each ad cost, and the clients and deals it produced</p>
         </div>
         <button
           onClick={test}
@@ -154,7 +154,7 @@ export function AdsPanel() {
         <div className="pg-scroll-x">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-100">
+              <tr className="text-left text-xs uppercase tracking-wide text-slate-500 border-b border-slate-100">
                 <th className="px-3.5 py-2 font-semibold">Ad</th>
                 <th className="px-3 py-2 font-semibold text-right">Spend</th>
                 <th className="px-3 py-2 font-semibold text-right">Clients</th>
@@ -168,7 +168,7 @@ export function AdsPanel() {
                 <tr key={a.adId}>
                   <td className="px-3.5 py-2 max-w-[260px]">
                     <p className="text-slate-800 truncate">{a.name ?? `Ad ${a.adId}`}</p>
-                    {a.campaign && <p className="text-[11px] text-slate-500 truncate">{a.campaign}</p>}
+                    {a.campaign && <p className="text-xs text-slate-500 truncate">{a.campaign}</p>}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-700">{money(a.spend)}</td>
                   <td className={`px-3 py-2 text-right tabular-nums font-semibold ${a.leads === 0 ? 'text-slate-300' : 'text-slate-900'}`}>{a.leads}</td>

@@ -455,20 +455,20 @@ export function ImageManager({
               {p.error ? (
                 <>
                   <AlertCircle className="h-5 w-5 text-red-500" />
-                  <p className="w-full truncate text-[11px] font-medium text-red-700" title={p.name}>{p.name}</p>
-                  <p className="text-[10px] text-red-600">{p.error}</p>
+                  <p className="w-full truncate text-xs font-medium text-red-700" title={p.name}>{p.name}</p>
+                  <p className="text-[11px] text-red-600">{p.error}</p>
                   <div className="flex gap-1">
                     <button
                       type="button"
                       onClick={() => retry(p)}
-                      className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-red-700 hover:bg-red-50"
+                      className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-red-700 hover:bg-red-50"
                     >
                       <RotateCw className="h-3 w-3" /> Retry
                     </button>
                     <button
                       type="button"
                       onClick={() => setPending((list) => list.filter((x) => x.id !== p.id))}
-                      className="rounded px-1.5 py-0.5 text-[10px] text-red-500 hover:bg-red-100"
+                      className="rounded px-1.5 py-0.5 text-[11px] text-red-500 hover:bg-red-100"
                     >
                       Dismiss
                     </button>
@@ -477,14 +477,14 @@ export function ImageManager({
               ) : (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
-                  <p className="w-full truncate text-[11px] text-slate-500" title={p.name}>{p.name}</p>
+                  <p className="w-full truncate text-xs text-slate-500" title={p.name}>{p.name}</p>
                   <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200">
                     <div
                       className="h-full rounded-full bg-slate-700 transition-[width] duration-200"
                       style={{ width: `${p.progress}%` }}
                     />
                   </div>
-                  <p className="text-[10px] tabular-nums text-slate-400">{p.progress}%</p>
+                  <p className="text-[11px] tabular-nums text-slate-400">{p.progress}%</p>
                 </>
               )}
             </li>

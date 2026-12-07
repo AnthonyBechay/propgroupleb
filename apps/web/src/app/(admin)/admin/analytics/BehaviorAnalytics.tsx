@@ -269,7 +269,7 @@ function MiniStat({ icon, label, value }: { icon: React.ReactNode; label: string
     <div>
       <div className="flex items-center justify-center text-slate-400 mb-1">{icon}</div>
       <p className="text-sm font-semibold text-slate-900">{value.toLocaleString()}</p>
-      <p className="text-[11px] text-slate-500">{label}</p>
+      <p className="text-xs text-slate-500">{label}</p>
     </div>
   )
 }

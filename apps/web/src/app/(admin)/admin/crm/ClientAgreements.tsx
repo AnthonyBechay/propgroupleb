@@ -45,12 +45,12 @@ export function ClientAgreements({ leadId }: { leadId: string }) {
             return (
               <li key={r.id}>
                 <Link href={`/admin/agreements/${r.id}`} className="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 hover:bg-slate-50">
-                  <span className="font-mono text-[10px] font-semibold text-slate-500 shrink-0">{r.ref}</span>
+                  <span className="font-mono text-[11px] font-semibold text-slate-500 shrink-0">{r.ref}</span>
                   <span className="text-sm text-slate-800 truncate flex-1">{shown.join(', ') || '—'}</span>
                   {r.status === 'VOID' ? (
-                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">VOID</span>
+                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">VOID</span>
                   ) : (
-                    <span className="text-[11px] text-slate-500 shrink-0">{r.feeLabel} · {new Date(r.signedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span>
+                    <span className="text-xs text-slate-500 shrink-0">{r.feeLabel} · {new Date(r.signedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span>
                   )}
                 </Link>
               </li>

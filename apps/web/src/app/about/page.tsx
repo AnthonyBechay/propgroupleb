@@ -7,7 +7,7 @@ import { ContactSection } from '@/components/contact/ContactSection'
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'
 
 export const metadata = {
-  title: 'About & Contact — PropGroup Lebanon Real Estate',
+  title: { absolute: 'About & Contact — PropGroup Lebanon Real Estate' },
   description: 'PropGroup is Lebanon\'s trusted real estate brokerage for buying, renting, selling, and managing properties. Get in touch with our team.',
   alternates: { canonical: `${SITE_URL}/about` },
 }

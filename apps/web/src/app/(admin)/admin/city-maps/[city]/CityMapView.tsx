@@ -435,7 +435,7 @@ export function CityMapView({ city }: { city: CityMap }) {
                         <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: colourOf(r, colourBy) }} />
                         <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{r.name}</span>
                         {ours > 0 && (
-                          <span className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-white" style={{ background: PROJECT_COLOUR }}>{ours}</span>
+                          <span className="shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold text-white" style={{ background: PROJECT_COLOUR }}>{ours}</span>
                         )}
                         <span className="shrink-0 text-xs text-slate-500">{colourBy === 'verdict' ? SHORT_VERDICT[r.verdict] : ZONE_LABEL[r.type]}</span>
                       </button>
@@ -462,7 +462,7 @@ export function CityMapView({ city }: { city: CityMap }) {
                 </div>
               )}
               {loadNote && <p className="mt-3 px-1 text-xs text-slate-500">{loadNote}</p>}
-              <p className="mt-3 px-1 text-[11px] leading-snug text-slate-400">
+              <p className="mt-3 px-1 text-xs leading-snug text-slate-400">
                 Outlines are approximate, not legal boundaries. Notes reviewed {city.reviewed}; prices and yields come from the developer, not from here.
               </p>
             </div>

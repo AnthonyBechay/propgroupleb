@@ -317,11 +317,11 @@ export function ListingForm({ initialData, listingId, buildings, preselect }: Pr
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px]" title={initialData.building.country}>
+                    <span className="text-xs" title={initialData.building.country}>
                       {countryFlag(initialData.building.country)}
                     </span>
                     {initialData.building.ref && (
-                      <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                      <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
                         {initialData.building.ref}
                       </span>
                     )}
@@ -512,7 +512,7 @@ export function ListingForm({ initialData, listingId, buildings, preselect }: Pr
 
             {/* A listing is a card. Showing the card removes the guesswork. */}
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 How the card reads
               </p>
               <div className="rounded-lg border border-slate-200 bg-white p-3">
@@ -536,7 +536,7 @@ export function ListingForm({ initialData, listingId, buildings, preselect }: Pr
                 {form.highlights.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {form.highlights.slice(0, 3).map((h) => (
-                      <span key={h} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{h}</span>
+                      <span key={h} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{h}</span>
                     ))}
                   </div>
                 )}

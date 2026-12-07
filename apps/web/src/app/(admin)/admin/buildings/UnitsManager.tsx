@@ -479,7 +479,7 @@ export function UnitsManager({
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3 sm:px-5">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        {ref && <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500">{ref}</span>}
+                        {ref && <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500">{ref}</span>}
                         <span className="text-base font-semibold text-slate-900">{label}</span>
                         {/* The type only when the name doesn't already say it ("Studio Studio"). */}
                         {unit.name && unit.name.trim().toLowerCase() !== typeLabel(unit.kind).toLowerCase() && (
@@ -580,7 +580,7 @@ export function UnitsManager({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {ref && (
-                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500">
                             {ref}
                           </span>
                         )}

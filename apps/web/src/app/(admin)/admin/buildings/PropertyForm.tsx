@@ -398,15 +398,15 @@ export function PropertyForm({ initialData, buildingId }: Props) {
         meta={isEdit ? (
           <>
             {initialData?.ref && (
-              <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500">
+              <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-500">
                 {initialData.ref}
               </span>
             )}
             {hidden && (
-              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">Hidden</span>
+              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs font-semibold text-slate-600">Hidden</span>
             )}
             {form.featured && (
-              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">Featured</span>
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-700">Featured</span>
             )}
           </>
         ) : undefined}

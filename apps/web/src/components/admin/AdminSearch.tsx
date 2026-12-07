@@ -135,7 +135,7 @@ export function AdminSearch() {
       >
         <Search className="h-4 w-4 shrink-0" />
         <span className="hidden flex-1 text-left sm:block">Search PG-1042, a page…</span>
-        <kbd className="hidden shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-sans text-[10px] font-medium text-slate-400 sm:block">
+        <kbd className="hidden shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-400 sm:block">
           ⌘K
         </kbd>
       </button>
@@ -192,7 +192,7 @@ export function AdminSearch() {
                       <>
                         <r.icon className="h-4 w-4 shrink-0 text-slate-400" />
                         <span className="flex-1 truncate text-sm text-slate-700">{r.label}</span>
-                        <span className="shrink-0 text-[11px] text-slate-500">Page</span>
+                        <span className="shrink-0 text-xs text-slate-500">Page</span>
                       </>
                     ) : (
                       <>
@@ -211,7 +211,7 @@ export function AdminSearch() {
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5">
                             {r.building.ref && (
-                              <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1 font-mono text-[10px] font-semibold text-slate-500">
+                              <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1 font-mono text-[11px] font-semibold text-slate-500">
                                 {r.building.ref}
                               </span>
                             )}
@@ -230,7 +230,7 @@ export function AdminSearch() {
               ))}
             </ul>
 
-            <div className="flex items-center gap-3 border-t border-slate-100 bg-slate-50 px-4 py-2 text-[11px] text-slate-500">
+            <div className="flex items-center gap-3 border-t border-slate-100 bg-slate-50 px-4 py-2 text-xs text-slate-500">
               <span>↑↓ to move</span>
               <span>↵ to open</span>
               <span>esc to close</span>

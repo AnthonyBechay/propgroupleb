@@ -21,9 +21,13 @@ import { toast } from '@/components/ui/toast'
 import { flagClient, isPlainMove, preparePlainMove } from './ClientMove'
 import {
   type Lead, type LeadMarket, type LeadType,
-  type Deal, type OpportunityStage, type PipelineClient,
+  type Deal, type OpportunityStage, type PipelineClient, type CommissionRates,
   TYPE_LABELS, MARKET_META, BOARD_DEAL_COLUMNS, stageLabel,
 } from './types'
+
+/** Something did not save: said in a toast, not a blocking alert(). */
+const failed = (title: string, description = 'Nothing was changed. Try again.') =>
+  toast({ title, description, variant: 'destructive' })
 
 interface ChannelRow {
   source: string
@@ -85,6 +89,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     try { window.localStorage.setItem('crm-market', m) } catch { /* fine */ }
   }
   const [search, setSearch] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   // Where the Clients page opens: ?show=quiet from the board's Gone quiet link,
   // ?status=LOST / ARCHIVED from the older links. Read once.
   const [initialShow, setInitialShow] = useState<string | null>(null)
@@ -135,6 +140,32 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
   // Carries the name typed in the picker straight into the new-client form.
   const [prefillName, setPrefillName] = useState('')
   const [showChannels, setShowChannels] = useState(false)
+  // The office's own commission terms (Settings → Commission), so the board's
+  // estimates follow them instead of a copy built into the page.
+  const [rates, setRates] = useState<CommissionRates | null>(null)
+  useEffect(() => {
+    if (!canSeeMoney) return
+    fetch(`${apiUrl}/api/finance/commission/settings`, { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j?.data?.LEBANON && j?.data?.INTERNATIONAL) setRates(j.data) })
+      .catch(() => {})
+  }, [apiUrl, canSeeMoney])
+
+  // Keyboard: "/" to search, "N" for a new deal (board) or client (directory).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (e.metaKey || e.ctrlKey || e.altKey || t?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      if (e.key === '/') { e.preventDefault(); searchRef.current?.focus() }
+      else if (e.key === 'n' && !creating && !pickingClient && !bookingFor) {
+        e.preventDefault()
+        if (mode === 'pipeline') setPickingClient(true)
+        else setCreating(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode, creating, pickingClient, bookingFor])
 
   // The spinner is for the first load only. Showing it on every search
   // keystroke or market switch blanked the whole board each time.
@@ -282,7 +313,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       }
     } catch {
       setDeals(before)
-      alert('Could not move that deal — nothing was changed. Try again.')
+      failed('Could not move that deal')
     } finally {
       setMovingDeal(null)
     }
@@ -303,8 +334,10 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         credentials: 'include',
       })
       if (!res.ok) throw new Error('rejected')
+      toast({ title: `Removed ${what}`, description: `${deal.lead.name} and their other deals are unchanged.` })
     } catch {
       setDeals(before)
+      failed('Could not remove that deal')
     }
   }
 
@@ -320,8 +353,10 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         body: JSON.stringify({ commissionUsd: usd }),
       })
       if (!res.ok) throw new Error('rejected')
+      toast({ title: `Commission saved: $${usd.toLocaleString()}` })
     } catch {
       setDeals(before)
+      failed('Could not save the commission')
     }
   }
 
@@ -341,7 +376,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       })
       if (!res.ok) {
         const j = await res.json().catch(() => ({}))
-        alert(j.message || j.error || `Export failed (${res.status})`)
+        failed('Export failed', j.message || j.error || `The server answered ${res.status}.`)
         return
       }
       const blob = await res.blob()
@@ -354,7 +389,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       a.remove()
       URL.revokeObjectURL(url)
     } catch {
-      alert('Export failed — check your connection and try again.')
+      failed('Export failed', 'Check your connection and try again.')
     } finally {
       setExporting(false)
     }
@@ -430,22 +465,26 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
   const openLead = leads.find((l) => l.id === openId) ?? (fetchedLead?.id === openId ? fetchedLead : null)
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {/* Toolbar: search · type · market · view. On a phone it is two rows,
           search + Add, then intent + market: it used to be five, and the board
           started below the fold. The page switch and the spreadsheet buttons
           are left to the menu and the desktop. */}
-      <div className="flex gap-2 flex-wrap items-center bg-white border border-slate-200 rounded-xl p-1.5">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2">
         <div className="relative min-w-0 flex-1 basis-40 sm:min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
+            ref={searchRef}
+            type="search"
+            aria-label="Search clients and deals"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, phone, area, notes…"
+            onKeyDown={(e) => { if (e.key === 'Escape') { setSearch(''); e.currentTarget.blur() } }}
+            placeholder="Search name, phone, property, notes…"
             className="w-full min-h-11 sm:min-h-0 sm:h-9 pl-9 pr-8 text-base sm:text-sm rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
           />
           {search && (
-            <button onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+            <button onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center text-slate-400 hover:text-slate-700">
               <X className="h-4 w-4" />
             </button>
           )}
@@ -571,6 +610,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           market={market}
           onAssigned={refreshBoard}
           canSeeMoney={canSeeMoney}
+          rates={rates}
           busyId={movingDeal}
           onMove={moveDeal}
           onOpenClient={setOpenId}
@@ -579,7 +619,6 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           onRemoveDeal={removeDeal}
           search={search}
           clientsWithNoDeal={clientsWithNoDeal}
-          onShowClients={() => router.push('/admin/clients')}
           onOpenChat={(leadId) => router.push(`/admin/inbox?lead=${leadId}`)}
           clients={boardClients}
           focusLeadId={focusLeadId}
@@ -614,7 +653,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
               })
-              if (!res.ok) alert('That did not save — nothing was changed. Try again.')
+              if (!res.ok) failed('That did not save')
               else toast({ title: copy.title, description: copy.description })
               refreshBoard()
               return
@@ -647,25 +686,25 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         )
       )}
 
-      {/* Closed deals summary — off-board so the pipeline stays focused */}
+      {/* Where everyone off the board went, and what was earned. */}
       {!loading && view === 'board' && (
-        <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+        <div className="flex flex-wrap gap-2 text-sm text-slate-500">
           {/* Where people taken off the board went — and the way to bring one back. */}
           {quietIds.size > 0 && (
-            <Link href="/admin/clients?show=quiet" className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50" title="Not answering — off the board until they write">
+            <Link href="/admin/clients?show=quiet" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50" title="Not answering — off the board until they write">
               Gone quiet: <strong className="text-slate-700">{quietIds.size}</strong>
             </Link>
           )}
-          <Link href="/admin/clients?show=lost" className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50">
+          <Link href="/admin/clients?show=lost" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50">
             Lost: <strong className="text-slate-700">{stats?.byStatus?.LOST ?? 0}</strong>
           </Link>
-          <Link href="/admin/clients?show=noise" className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50">
+          <Link href="/admin/clients?show=noise" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50">
             Noise &amp; parked: <strong className="text-slate-700">{stats?.byStatus?.ARCHIVED ?? 0}</strong>
           </Link>
           {earnings && earnings.bySource?.some((r) => r.leads > 0) && (
             <button
               onClick={() => setShowChannels((v) => !v)}
-              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 inline-flex items-center gap-1"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50"
             >
               <BarChart3 className="h-3.5 w-3.5" />
               {showChannels ? 'Hide' : 'Where leads come from'}
@@ -673,15 +712,13 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           )}
           {earnings && earnings.totalCommissionUsd > 0 && (
             <span
-              className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 inline-flex items-center gap-1"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-emerald-800"
               title={`Buyer side: $${earnings.buyerSide.commissionUsd.toLocaleString()} across ${earnings.buyerSide.count} deals · Seller side: $${earnings.sellerSide.commissionUsd.toLocaleString()} across ${earnings.sellerSide.count} properties`}
             >
               <DollarSign className="h-3.5 w-3.5" />
               Earned (12mo): <strong>${earnings.totalCommissionUsd.toLocaleString()}</strong>
             </span>
           )}
-          {/* Touch has no drag and drop: a phone moves a deal with its stage menu. */}
-          <span className="max-lg:hidden text-slate-400 self-center">Drag a deal between columns to move it along.</span>
         </div>
       )}
 
@@ -689,7 +726,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-100">
             <h3 className="text-sm font-semibold text-slate-800">Where leads come from</h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Last 12 months. Commission per lead is the number that decides where the ad budget goes.
             </p>
           </div>
@@ -834,7 +871,7 @@ function ClientPicker({
       >
         <div className="p-4 border-b border-slate-100">
           <h2 className="font-semibold text-slate-900">New deal — for which client?</h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5">
             Someone who just messaged you? Add them here, then pick the property.
           </p>
           <input
@@ -854,10 +891,10 @@ function ClientPicker({
             >
               <span className="flex items-center gap-2">
                 <span className="text-sm font-medium text-slate-900">{l.name}</span>
-                <span className="text-[10px] text-slate-500">{TYPE_LABELS[l.type]}</span>
+                <span className="text-[11px] text-slate-500">{TYPE_LABELS[l.type]}</span>
               </span>
               {(l.askingFor || l.phone) && (
-                <span className="block text-[11px] text-slate-500 truncate">
+                <span className="block text-xs text-slate-500 truncate">
                   {l.askingFor || l.phone}
                 </span>
               )}

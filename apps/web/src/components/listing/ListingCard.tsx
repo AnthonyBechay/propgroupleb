@@ -142,7 +142,7 @@ export function ListingCard({ listing, priority = false }: ListingCardProps) {
         </h3>
         {/* Reference clients quote back to us when they enquire. */}
         {ref && (
-          <span className="inline-block mt-0.5 font-mono text-[10px] font-semibold text-slate-400">
+          <span className="inline-block mt-0.5 font-mono text-[11px] font-semibold text-slate-500">
             Ref {ref}
           </span>
         )}

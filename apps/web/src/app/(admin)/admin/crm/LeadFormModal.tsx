@@ -190,7 +190,7 @@ export function LeadFormModal({
                   )
                 })}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 mt-1">
                 Pick everything that applies. The first one is their main intent
                 {f.intents.length > 1 && <> — currently <strong>{TYPE_LABELS[f.type as LeadType]}</strong></>}.
               </p>
@@ -372,7 +372,7 @@ export function LeadFormModal({
                 className={`${inp} mt-1.5`}
                 placeholder="What for? (optional)"
               />
-              <p className="text-[11px] text-slate-500 mt-1">Only dates you set here appear as follow-ups.</p>
+              <p className="text-xs text-slate-500 mt-1">Only dates you set here appear as follow-ups.</p>
             </div>
           </div>
 
@@ -399,7 +399,7 @@ export function LeadFormModal({
               </select>
               {/* The board derives this from live deals; setting it by hand is
                   the exception, so say what it actually means. */}
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 mt-1">
                 Usually set for you by their deals. A live deal makes them Active again.
               </p>
             </div>
@@ -473,7 +473,7 @@ function MoneyInput({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{title}</h3>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{title}</h3>
       {children}
     </section>
   )

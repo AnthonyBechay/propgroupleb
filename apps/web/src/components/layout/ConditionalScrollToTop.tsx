@@ -6,8 +6,8 @@ import { ScrollToTop } from './ScrollToTop'
 export function ConditionalScrollToTop() {
   const pathname = usePathname()
 
-  // Don't show scroll to top on admin routes
-  if (pathname?.startsWith('/admin')) {
+  // Not on admin routes, nor on a signing link (it sat over the Sign button)
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/sign/')) {
     return null
   }
 

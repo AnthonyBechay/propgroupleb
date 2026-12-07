@@ -1,5 +1,13 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Building2 } from 'lucide-react'
+
+// A placeholder until the terms are written: kept out of search so the site
+// is not judged on an empty page.
+export const metadata: Metadata = {
+  title: 'Terms of Service',
+  robots: { index: false, follow: true },
+}
 
 export default function TermsPage() {
   return (

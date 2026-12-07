@@ -32,10 +32,12 @@ export function parseStoredTerms(text: string): Clause[] {
   })
 }
 
-export function AgreementTerms({ clauses, size = 'base' }: { clauses: Clause[]; size?: 'base' | 'sm' }) {
+// 'fit': small on a phone, where the client scrolls a long text; full size from sm up.
+export function AgreementTerms({ clauses, size = 'base' }: { clauses: Clause[]; size?: 'base' | 'sm' | 'fit' }) {
   const bilingual = clauses.some((c) => c.bodyAr)
-  const head = size === 'base' ? 'text-base' : 'text-sm'
-  const text = size === 'base' ? 'text-base' : 'text-sm'
+  const head = size === 'base' ? 'text-base' : size === 'fit' ? 'text-[15px] sm:text-base' : 'text-sm'
+  const text = size === 'base' ? 'text-base' : size === 'fit' ? 'text-sm sm:text-base' : 'text-sm'
+  const arLeading = size === 'fit' ? 'leading-7 sm:leading-loose' : 'leading-loose'
   return (
     <div className="mt-6">
       {bilingual && (
@@ -44,7 +46,7 @@ export function AgreementTerms({ clauses, size = 'base' }: { clauses: Clause[]; 
           <span dir="rtl" lang="ar" className="text-right normal-case tracking-normal">العربية</span>
         </div>
       )}
-      <ol className="space-y-5">
+      <ol className={size === 'fit' ? 'space-y-4 sm:space-y-5' : 'space-y-5'}>
         {clauses.map((c, i) => {
           const n = c.num ?? String(i + 1)
           return (
@@ -56,7 +58,7 @@ export function AgreementTerms({ clauses, size = 'base' }: { clauses: Clause[]; 
               {c.bodyAr && (
                 <div dir="rtl" lang="ar" className="rounded-lg bg-slate-50 p-3 text-right sm:rounded-none sm:border-r-0 sm:bg-transparent sm:p-0 sm:pl-0">
                   <h3 className={`${head} font-semibold text-slate-900`}>{n}. {c.titleAr}</h3>
-                  <p className={`mt-1 ${text} leading-loose text-slate-700`}>{c.bodyAr}</p>
+                  <p className={`mt-1 ${text} ${arLeading} text-slate-700`}>{c.bodyAr}</p>
                 </div>
               )}
             </li>

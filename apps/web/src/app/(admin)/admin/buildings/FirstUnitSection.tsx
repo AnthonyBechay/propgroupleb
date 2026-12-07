@@ -355,7 +355,7 @@ export function QuickFill({
                 {rows.map((r) => (
                   <li
                     key={r.key}
-                    className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800"
+                    className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-800"
                   >
                     <span className="font-medium">{r.label}:</span> {r.value}
                   </li>

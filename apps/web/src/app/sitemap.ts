@@ -32,7 +32,7 @@ const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: Me
   // '/contact' is intentionally omitted — it redirects to /about#contact.
   { path: 'about', priority: 0.6, changeFrequency: 'monthly' },
   { path: 'privacy', priority: 0.2, changeFrequency: 'yearly' },
-  { path: 'terms', priority: 0.2, changeFrequency: 'yearly' },
+  // '/terms' is omitted while it is a placeholder (noindex).
 ]
 
 type ApiListing = {
@@ -41,39 +41,33 @@ type ApiListing = {
   updatedAt?: string
 }
 
+// The API serves at most 100 rows a page (parsePagination), so a single
+// `limit=5000` request quietly returned the newest 100 and every older listing
+// was missing from the sitemap. Walk the pages instead.
+const PAGE_SIZE = 100
+const MAX_PAGES = 50
+
 async function fetchListings(): Promise<ApiListing[]> {
-  try {
-    const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
-    if (!apiUrl) return []
-    // Only ACTIVE + public listings belong in the sitemap. Generous limit —
-    // a sitemap can hold up to 50k URLs.
-    const res = await fetch(`${apiUrl}/api/listings?limit=5000&page=1&status=ACTIVE`, {
-      // Inventory doesn't change multiple times per minute — hourly is plenty.
-      next: { revalidate: 3600 },
-    })
-    if (!res.ok) return []
-    const json = await res.json()
-    return Array.isArray(json?.data) ? json.data : []
-  } catch {
-    return []
+  const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
+  if (!apiUrl) return []
+  const page = async (n: number) => {
+    try {
+      const res = await fetch(`${apiUrl}/api/listings?limit=${PAGE_SIZE}&page=${n}&status=ACTIVE`, {
+        // Inventory doesn't change multiple times per minute — hourly is plenty.
+        next: { revalidate: 3600 },
+        headers: { 'X-Prefetch': '1' },
+      })
+      if (!res.ok) return null
+      return (await res.json()) as { data?: ApiListing[]; pagination?: { pages?: number } }
+    } catch {
+      return null
+    }
   }
-}
-
-type LocationGuide = { slug?: string; updatedAt?: string }
-
-async function fetchLocationGuides(): Promise<LocationGuide[]> {
-  try {
-    const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
-    if (!apiUrl) return []
-    const res = await fetch(`${apiUrl}/api/location-guides`, {
-      next: { revalidate: 3600 },
-    })
-    if (!res.ok) return []
-    const json = await res.json()
-    return Array.isArray(json?.data) ? json.data : []
-  } catch {
-    return []
-  }
+  const first = await page(1)
+  if (!first || !Array.isArray(first.data)) return []
+  const pages = Math.min(first.pagination?.pages ?? 1, MAX_PAGES)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page(i + 2)))
+  return [first, ...rest].flatMap((r) => (Array.isArray(r?.data) ? r.data : []))
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -86,7 +80,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: r.priority,
   }))
 
-  const [listings, guides] = await Promise.all([fetchListings(), fetchLocationGuides()])
+  const listings = await fetchListings()
 
   const listingEntries: MetadataRoute.Sitemap = listings
     .filter(l => l.slug)
@@ -97,14 +91,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.85,
     }))
 
-  const guideEntries: MetadataRoute.Sitemap = guides
-    .filter(g => g.slug)
-    .map(g => ({
-      url: `${SITE_URL}/locations/${g.slug}`,
-      lastModified: g.updatedAt ? new Date(g.updatedAt) : now,
-      changeFrequency: 'monthly' as const,
-      priority: 0.7,
-    }))
-
-  return [...staticEntries, ...listingEntries, ...guideEntries]
+  return [...staticEntries, ...listingEntries]
 }

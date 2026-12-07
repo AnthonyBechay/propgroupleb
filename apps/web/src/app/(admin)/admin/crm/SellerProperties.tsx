@@ -63,7 +63,7 @@ export function SellerProperties({
         </p>
         <div className="flex items-center gap-2">
           {earned > 0 && (
-            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
               ${earned.toLocaleString()} earned
             </span>
           )}
@@ -105,7 +105,7 @@ export function SellerProperties({
                       <span className="text-sm font-medium text-slate-900 truncate">
                         {p.title || typeLabel(p.kind)}
                       </span>
-                      <span className={`text-[10px] font-semibold px-1.5 py-px rounded border ${meta.cls}`}>
+                      <span className={`text-[11px] font-semibold px-1.5 py-px rounded border ${meta.cls}`}>
                         {meta.label}
                       </span>
                       {/* Is this a real property on the site, or just a note? */}
@@ -113,7 +113,7 @@ export function SellerProperties({
                         <a
                           href={`/admin/listings/${p.listing.id}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-px hover:bg-emerald-100"
+                          className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-px hover:bg-emerald-100"
                           title="Linked to the catalogue"
                         >
                           <Link2 className="h-2.5 w-2.5" />
@@ -121,7 +121,7 @@ export function SellerProperties({
                         </a>
                       ) : (
                         <span
-                          className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-px"
+                          className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-px"
                           title="Only a note in the CRM — it isn't on the website"
                         >
                           Not on the site
@@ -169,7 +169,7 @@ export function SellerProperties({
                     {!sold && (
                       <button
                         onClick={() => setSellingId(sellingId === p.id ? null : p.id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                        className="inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
                       >
                         <DollarSign className="h-3 w-3" /> Sold
                       </button>
@@ -231,7 +231,7 @@ function SaleForm({
       {/* One column when the commission field isn't there to fill the second. */}
       <div className={`grid gap-2 ${canSeeMoney ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
         <label className="block">
-          <span className="text-[11px] text-slate-500">Sold for ({currency})</span>
+          <span className="text-xs text-slate-500">Sold for ({currency})</span>
           <input type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} className={inp} />
         </label>
         {/* Hidden rather than disabled: the API drops the field for this role
@@ -239,13 +239,13 @@ function SaleForm({
             number exists and roughly where it lives. */}
         {canSeeMoney && (
           <label className="block">
-            <span className="text-[11px] text-slate-500">Our commission (USD)</span>
+            <span className="text-xs text-slate-500">Our commission (USD)</span>
             <input type="number" min="0" value={commission} onChange={(e) => setCommission(e.target.value)} className={inp} />
           </label>
         )}
       </div>
       {canSeeMoney && (
-        <p className="text-[10px] text-slate-500">
+        <p className="text-[11px] text-slate-500">
           Commission is stored in USD so totals across both markets add up.
         </p>
       )}
@@ -283,7 +283,7 @@ function PropertyForm({
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 mb-3">
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="text-[11px] text-slate-500">Type</span>
+          <span className="text-xs text-slate-500">Type</span>
           <select value={f.kind} onChange={(e) => set('kind', e.target.value)} className={inp}>
             {ALL_PROPERTY_KINDS.map((k) => (
               <option key={k} value={k}>{typeLabel(k)}</option>
@@ -291,12 +291,12 @@ function PropertyForm({
           </select>
         </label>
         <label className="block">
-          <span className="text-[11px] text-slate-500">Asking price</span>
+          <span className="text-xs text-slate-500">Asking price</span>
           <input type="number" min="0" value={f.askingPrice} onChange={(e) => set('askingPrice', e.target.value)} className={inp} />
         </label>
       </div>
       <label className="block">
-        <span className="text-[11px] text-slate-500">Description</span>
+        <span className="text-xs text-slate-500">Description</span>
         <input
           value={f.title}
           onChange={(e) => set('title', e.target.value)}
@@ -308,20 +308,20 @@ function PropertyForm({
           held about four characters of "Achrafieh". */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <label className="col-span-2 block sm:col-span-1">
-          <span className="text-[11px] text-slate-500">Areas</span>
+          <span className="text-xs text-slate-500">Areas</span>
           <input value={f.areas} onChange={(e) => set('areas', e.target.value)} placeholder="Achrafieh" className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-slate-500">Beds</span>
+          <span className="text-xs text-slate-500">Beds</span>
           <input type="number" min="0" value={f.bedrooms} onChange={(e) => set('bedrooms', e.target.value)} className={inp} />
         </label>
         <label className="block">
-          <span className="text-[11px] text-slate-500">m²</span>
+          <span className="text-xs text-slate-500">m²</span>
           <input type="number" min="0" value={f.areaSqm} onChange={(e) => set('areaSqm', e.target.value)} className={inp} />
         </label>
       </div>
       <label className="block">
-        <span className="text-[11px] text-slate-500">Link (optional)</span>
+        <span className="text-xs text-slate-500">Link (optional)</span>
         <input
           value={f.externalUrl}
           onChange={(e) => set('externalUrl', e.target.value)}
@@ -400,7 +400,7 @@ function ListingLink({ onLink, busy }: { onLink: (listingId: string) => void; bu
     return (
       <button
         onClick={() => setOpen(true)}
-        className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 underline decoration-dotted"
+        className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted"
       >
         <Link2 className="h-3 w-3" /> Link to a property on the site
       </button>
@@ -433,7 +433,7 @@ function ListingLink({ onLink, busy }: { onLink: (listingId: string) => void; bu
             >
               <span className="flex items-center gap-1.5">
                 {(li.unit?.ref ?? b?.ref) && (
-                  <span className="font-mono text-[10px] text-slate-500">{li.unit?.ref ?? b?.ref}</span>
+                  <span className="font-mono text-[11px] text-slate-500">{li.unit?.ref ?? b?.ref}</span>
                 )}
                 <span className="text-xs text-slate-800 truncate">{li.headline || b?.title || 'Property'}</span>
               </span>
@@ -441,10 +441,10 @@ function ListingLink({ onLink, busy }: { onLink: (listingId: string) => void; bu
           )
         })}
         {q.trim().length >= 2 && !searching && results.length === 0 && (
-          <p className="text-[11px] text-slate-500 px-1">Nothing matches.</p>
+          <p className="text-xs text-slate-500 px-1">Nothing matches.</p>
         )}
       </div>
-      <button onClick={() => setOpen(false)} className="mt-1 text-[11px] text-slate-500 hover:text-slate-700">
+      <button onClick={() => setOpen(false)} className="mt-1 text-xs text-slate-500 hover:text-slate-700">
         Cancel
       </button>
     </div>

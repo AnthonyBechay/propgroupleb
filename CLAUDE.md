@@ -573,7 +573,7 @@ a non-USD price.
 - The rates and the broker's cut are in `MONEY_FIELDS` with `commissionUsd`:
   they reveal it just as well.
 
-**Card menus render on `<body>`** (`MenuShell` in `DealBoard.tsx`, a portal):
+**Card menus render on `<body>`** (`MenuShell` in `DealMenus.tsx`, a portal):
 inside the client card a sticky tab bar on the same layer as the header
 covered the Move menu.
 

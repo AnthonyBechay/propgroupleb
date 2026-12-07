@@ -6,7 +6,7 @@ const CONTACT_EMAIL = 'propgroupleb@gmail.com'
 const LAST_UPDATED = '17 October 2026'
 
 export const metadata = {
-  title: 'Privacy Policy — PropGroup',
+  title: { absolute: 'Privacy Policy — PropGroup' },
   description:
     'How PropGroup collects, uses and protects your personal data, and how to ask us to delete it.',
   alternates: { canonical: `${SITE_URL}/privacy` },

@@ -138,7 +138,7 @@ export function ClientDirectory({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
-          <p className="flex-1 min-w-[12rem] px-1 text-[11px] text-slate-500">{SHOWS.find((x) => x.key === show)?.hint}</p>
+          <p className="flex-1 min-w-[12rem] px-1 text-xs text-slate-500">{SHOWS.find((x) => x.key === show)?.hint}</p>
           <select value={need} onChange={(e) => setNeed(e.target.value as Need)} className={sel} aria-label="Needs">
             <option value="any">Any need</option>
             <option value="followup">Follow-up due ({needCounts.followup})</option>
@@ -165,7 +165,7 @@ export function ClientDirectory({
         </div>
       ) : (
         <div className="space-y-1.5">
-          <p className="px-1 text-[11px] text-slate-500">{rows.length} {rows.length === 1 ? 'client' : 'clients'}</p>
+          <p className="px-1 text-xs text-slate-500">{rows.length} {rows.length === 1 ? 'client' : 'clients'}</p>
           {rows.map((l) => (
             <ClientRow key={l.id} lead={l} canSeeMoney={canSeeMoney} onOpen={onOpen} held={holdIds.has(l.id) || Boolean(l.holdAt)} quiet={quietIds.has(l.id)} />
           ))}
@@ -200,34 +200,34 @@ function ClientRow({
             {/* Every intent, not just the primary one — somebody selling a flat
                 and hunting a smaller one is one client with two jobs. */}
             {(l.intents?.length ? l.intents : [l.type]).map((t) => (
-              <span key={t} className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${TYPE_META[t].chip}`}>
+              <span key={t} className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${TYPE_META[t].chip}`}>
                 {TYPE_LABELS[t as LeadType]}
               </span>
             ))}
             {isReturningClient(l) && (
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-600 text-white">
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-600 text-white">
                 Returning
               </span>
             )}
             {l.isInvestor && (
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                 Investor
               </span>
             )}
-            <span className="text-[11px]">{l.market === 'LEBANON' ? '🇱🇧' : '🌍'}</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded ${STATUS_META[l.status].cls}`}>
+            <span className="text-xs">{l.market === 'LEBANON' ? '🇱🇧' : '🌍'}</span>
+            <span className={`text-[11px] px-1.5 py-0.5 rounded ${STATUS_META[l.status].cls}`}>
               {STATUS_META[l.status].label}
             </span>
             {held && (
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200" title={l.holdNote ?? undefined}>
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200" title={l.holdNote ?? undefined}>
                 {l.holdKind === 'PARKED' ? 'Parked' : 'Checking'}{l.holdNote ? `: ${l.holdNote}` : ''}
               </span>
             )}
-            {quiet && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Gone quiet</span>}
+            {quiet && <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Gone quiet</span>}
             {l.active === false && !['WON', 'LOST', 'ARCHIVED'].includes(l.status) && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-50 text-slate-400 border border-slate-200">Dormant</span>
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-50 text-slate-400 border border-slate-200">Dormant</span>
             )}
-            {l.flaggedAt && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">Flagged</span>}
+            {l.flaggedAt && <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">Flagged</span>}
           </div>
 
           {/* Nothing known yet: no line at all, rather than a lone dash. */}
@@ -246,7 +246,7 @@ function ClientRow({
               {deals.map((d) => (
                 <div key={d.id} className="flex items-center gap-1.5 text-xs">
                   <Home className="h-3 w-3 text-emerald-600 shrink-0" />
-                  {d.ref && <span className="font-mono text-[10px] font-semibold text-slate-400">{d.ref}</span>}
+                  {d.ref && <span className="font-mono text-[11px] font-semibold text-slate-400">{d.ref}</span>}
                   <span className="text-slate-700 truncate">{d.title}</span>
                   {d.unitRef && <span className="text-slate-500">· {d.unitRef}</span>}
                   {canSeeMoney && d.soldPrice != null && (
@@ -295,7 +295,7 @@ function ClientRow({
               ${earned.toLocaleString()}
             </span>
           )}
-          <span className="text-[11px] text-slate-500 hidden sm:block">{last.text}</span>
+          <span className="text-xs text-slate-500 hidden sm:block">{last.text}</span>
           {l.phone && (
             <a href={`tel:${l.phone}`} className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900">
               <Phone className="h-3.5 w-3.5" />

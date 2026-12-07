@@ -298,7 +298,7 @@ export function BookViewingModal({
                     : null
                 return (
                   <li key={c.key}>
-                    {heading && <p className="px-1 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{heading}</p>}
+                    {heading && <p className="px-1 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</p>}
                     <button
                       type="button"
                       onClick={() => setPicked(c)}
@@ -310,11 +310,11 @@ export function BookViewingModal({
                         {c.kind === 'CLIENT'
                           ? <Handshake className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                           : <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />}
-                        {c.ref && <span className="font-mono text-[10px] font-semibold text-slate-500 shrink-0">{c.ref}</span>}
-                        {c.country && <span className="text-[11px] shrink-0">{countryFlag(c.country)}</span>}
+                        {c.ref && <span className="font-mono text-[11px] font-semibold text-slate-500 shrink-0">{c.ref}</span>}
+                        {c.country && <span className="text-xs shrink-0">{countryFlag(c.country)}</span>}
                         <span className="text-sm font-medium text-slate-900 truncate">{c.title}</span>
                         {c.score != null && (
-                          <span className="ml-auto shrink-0 text-[10px] font-bold text-slate-400">{c.score}%</span>
+                          <span className="ml-auto shrink-0 text-[11px] font-bold text-slate-400">{c.score}%</span>
                         )}
                         {on && <Check className="h-4 w-4 text-violet-600 shrink-0" />}
                       </div>

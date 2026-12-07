@@ -17,6 +17,7 @@ export default function robots(): MetadataRoute.Robots {
           '/auth/',
           '/share/', // scoped share links should not be indexed
           '/preview/', // staff previews of hidden listings
+          '/sign/', // a client's personal signing link
         ],
         // Polite throttle for crawlers that honour it (Bing, Yandex,
         // OAI-SearchBot, ClaudeBot — Googlebot ignores). With the

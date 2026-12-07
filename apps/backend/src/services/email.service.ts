@@ -4,6 +4,28 @@ import { logger } from '../utils/logger.js';
 const FROM_EMAIL = process.env.FROM_EMAIL || 'PropGroup <noreply@propgroup.com>';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'invest@propgroup.com';
 
+const SITE_URL = process.env.FRONTEND_URL || 'https://propgrouplb.com';
+
+/**
+ * Everything a visitor typed is escaped before it goes into an email.
+ * The confirmation emails go to whatever address the form was given, so an
+ * unescaped name or message let anyone send their own HTML (links, fake
+ * buttons) to anyone, from our domain.
+ */
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** A subject line is plain text: no line breaks, kept short. */
+function subjectText(value: unknown): string {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').slice(0, 120);
+}
+
 let resend: Resend | null = null;
 
 function getClient(): Resend | null {
@@ -18,13 +40,13 @@ export async function sendWelcomeEmail(to: string, firstName?: string) {
   const client = getClient();
   if (!client) return;
 
-  const name = firstName || 'Investor';
+  const name = esc(firstName || 'Investor');
 
   try {
     await client.emails.send({
       from: FROM_EMAIL,
       to,
-      subject: `Welcome to PropGroup, ${name}!`,
+      subject: subjectText(`Welcome to PropGroup, ${firstName || 'Investor'}!`),
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="background: #1B3A5C; padding: 30px; border-radius: 12px 12px 0 0; text-align: center;">
@@ -38,13 +60,12 @@ export async function sendWelcomeEmail(to: string, firstName?: string) {
             </p>
             <p style="color: #475569; line-height: 1.6;">Here's what you can do:</p>
             <ul style="color: #475569; line-height: 1.8;">
-              <li>Browse 16+ investment properties with verified ROI</li>
-              <li>Use AI-powered search to find your perfect match</li>
+              <li>Browse our properties for sale and rent</li>
+              <li>Save favourites and compare them side by side</li>
               <li>Track your investment portfolio</li>
-              <li>Get personalized recommendations</li>
             </ul>
             <div style="text-align: center; margin: 30px 0;">
-              <a href="${process.env.FRONTEND_URL || 'https://propgroup.com'}/properties"
+              <a href="${SITE_URL}/properties"
                 style="background: #C49A2E; color: #ffffff; padding: 12px 30px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">
                 Browse Properties
               </a>
@@ -67,7 +88,7 @@ export async function sendPasswordResetEmail(to: string, resetToken: string) {
   const client = getClient();
   if (!client) return;
 
-  const resetUrl = `${process.env.FRONTEND_URL || 'https://propgroup.com'}/auth/reset-password?token=${resetToken}`;
+  const resetUrl = `${SITE_URL}/auth/reset-password?token=${encodeURIComponent(resetToken)}`;
 
   try {
     await client.emails.send({
@@ -125,13 +146,13 @@ export async function sendInquiryConfirmation(
             <h1 style="color: #C49A2E; margin: 0; font-size: 24px;">PropGroup</h1>
           </div>
           <div style="background: #ffffff; padding: 30px; border: 1px solid #e2e8f0; border-top: none;">
-            <h2 style="color: #1B3A5C; margin-top: 0;">Thank you, ${data.name}!</h2>
+            <h2 style="color: #1B3A5C; margin-top: 0;">Thank you, ${esc(data.name)}!</h2>
             <p style="color: #475569; line-height: 1.6;">
-              We've received your inquiry${data.propertyTitle ? ` about <strong>${data.propertyTitle}</strong>` : ''}.
+              We've received your inquiry${data.propertyTitle ? ` about <strong>${esc(data.propertyTitle)}</strong>` : ''}.
               Our investment team will review it and get back to you within 24 hours.
             </p>
             <p style="color: #475569; line-height: 1.6;">
-              In the meantime, feel free to browse more properties or use our AI search to discover new opportunities.
+              In the meantime, feel free to browse more of our properties.
             </p>
           </div>
           <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
@@ -161,7 +182,7 @@ export async function notifyAdminOfInquiry(data: {
     await client.emails.send({
       from: FROM_EMAIL,
       to: ADMIN_EMAIL,
-      subject: `New inquiry${data.propertyTitle ? `: ${data.propertyTitle}` : ''} — ${data.name}`,
+      subject: subjectText(`New inquiry${data.propertyTitle ? `: ${data.propertyTitle}` : ''} — ${data.name}`),
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="background: #1B3A5C; padding: 24px; border-radius: 12px 12px 0 0;">
@@ -169,14 +190,14 @@ export async function notifyAdminOfInquiry(data: {
           </div>
           <div style="background: #ffffff; padding: 24px; border: 1px solid #e2e8f0; border-top: none;">
             <table style="width: 100%; border-collapse: collapse;">
-              <tr><td style="padding: 8px 0; color: #64748b; width: 120px;">Name:</td><td style="padding: 8px 0; color: #1e293b; font-weight: 600;">${data.name}</td></tr>
-              <tr><td style="padding: 8px 0; color: #64748b;">Email:</td><td style="padding: 8px 0; color: #1e293b;">${data.email}</td></tr>
-              ${data.phone ? `<tr><td style="padding: 8px 0; color: #64748b;">Phone:</td><td style="padding: 8px 0; color: #1e293b;">${data.phone}</td></tr>` : ''}
-              ${data.propertyTitle ? `<tr><td style="padding: 8px 0; color: #64748b;">Property:</td><td style="padding: 8px 0; color: #1e293b;">${data.propertyTitle}</td></tr>` : ''}
-              ${data.message ? `<tr><td style="padding: 8px 0; color: #64748b; vertical-align: top;">Message:</td><td style="padding: 8px 0; color: #1e293b;">${data.message}</td></tr>` : ''}
+              <tr><td style="padding: 8px 0; color: #64748b; width: 120px;">Name:</td><td style="padding: 8px 0; color: #1e293b; font-weight: 600;">${esc(data.name)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #64748b;">Email:</td><td style="padding: 8px 0; color: #1e293b;">${esc(data.email)}</td></tr>
+              ${data.phone ? `<tr><td style="padding: 8px 0; color: #64748b;">Phone:</td><td style="padding: 8px 0; color: #1e293b;">${esc(data.phone)}</td></tr>` : ''}
+              ${data.propertyTitle ? `<tr><td style="padding: 8px 0; color: #64748b;">Property:</td><td style="padding: 8px 0; color: #1e293b;">${esc(data.propertyTitle)}</td></tr>` : ''}
+              ${data.message ? `<tr><td style="padding: 8px 0; color: #64748b; vertical-align: top;">Message:</td><td style="padding: 8px 0; color: #1e293b; white-space: pre-wrap;">${esc(data.message)}</td></tr>` : ''}
             </table>
             <div style="margin-top: 20px; text-align: center;">
-              <a href="${process.env.FRONTEND_URL || 'https://propgroup.com'}/admin/inquiries"
+              <a href="${SITE_URL}/admin/inquiries"
                 style="background: #1B3A5C; color: #ffffff; padding: 10px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">
                 View in Admin
               </a>
@@ -207,7 +228,7 @@ export async function sendContactConfirmation(to: string, name: string) {
             <h1 style="color: #C49A2E; margin: 0; font-size: 24px;">PropGroup</h1>
           </div>
           <div style="background: #ffffff; padding: 30px; border: 1px solid #e2e8f0; border-top: none;">
-            <h2 style="color: #1B3A5C; margin-top: 0;">Thank you, ${name}!</h2>
+            <h2 style="color: #1B3A5C; margin-top: 0;">Thank you, ${esc(name)}!</h2>
             <p style="color: #475569; line-height: 1.6;">
               We've received your message and our team will get back to you within 24 hours.
             </p>

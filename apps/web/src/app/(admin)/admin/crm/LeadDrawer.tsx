@@ -461,7 +461,7 @@ export function LeadDrawer({
           {/* Why this client is still open — the answer to "he's Active, and?" */}
           <div className="mt-3 pt-3 border-t border-slate-100">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide mr-1">Waiting on</span>
+              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wide mr-1">Waiting on</span>
               {subStatusesFor(l.type).map((k) => {
                 const on = l.subStatus === k
                 return (
@@ -469,7 +469,7 @@ export function LeadDrawer({
                     key={k}
                     onClick={() => setSubStatus(on ? null : k)}
                     disabled={busy}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors disabled:opacity-50 ${
+                    className={`px-2 py-0.5 rounded text-xs font-medium border transition-colors disabled:opacity-50 ${
                       on ? SUB_STATUS_META[k].cls : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -479,14 +479,14 @@ export function LeadDrawer({
               })}
               {l.subStatus === 'NEEDS_OPTIONS' && (
                 <span
-                  className={`px-2 py-0.5 rounded text-[11px] font-medium border ${SUB_STATUS_META.NEEDS_OPTIONS.cls}`}
+                  className={`px-2 py-0.5 rounded text-xs font-medium border ${SUB_STATUS_META.NEEDS_OPTIONS.cls}`}
                   title="Set automatically: everything shortlisted for this client has been ruled out"
                 >
                   {SUB_STATUS_META.NEEDS_OPTIONS.label} · auto
                 </span>
               )}
             </div>
-            {subStatusError && <p className="text-[11px] text-red-600 mt-1.5">{subStatusError}</p>}
+            {subStatusError && <p className="text-xs text-red-600 mt-1.5">{subStatusError}</p>}
           </div>
         </div>
 
@@ -533,7 +533,7 @@ export function LeadDrawer({
               were once looking for is backwards — the deal is the headline. */}
           {closed.length > 0 && (
             <section className="bg-slate-900 text-white rounded-xl p-4">
-              <p className="text-[11px] font-semibold text-white/50 uppercase tracking-wide mb-2">
+              <p className="text-xs font-semibold text-white/50 uppercase tracking-wide mb-2">
                 {isSupply ? 'Sold with us' : 'Bought with us'}
               </p>
               <ul className="space-y-2">
@@ -541,7 +541,7 @@ export function LeadDrawer({
                   <li key={o.id}>
                     <div className="flex items-center gap-2 flex-wrap">
                       {o.subject?.ref && (
-                        <span className="font-mono text-[10px] font-semibold text-white/60">{o.subject.ref}</span>
+                        <span className="font-mono text-[11px] font-semibold text-white/60">{o.subject.ref}</span>
                       )}
                       <span className="text-sm font-semibold">
                         {o.subject?.title ?? o.externalTitle ?? 'Property'}
@@ -558,7 +558,7 @@ export function LeadDrawer({
                 ))}
               </ul>
               {live === 0 && (
-                <p className="text-[11px] text-white/50 mt-3 pt-3 border-t border-white/10">
+                <p className="text-xs text-white/50 mt-3 pt-3 border-t border-white/10">
                   Nothing else in progress. They stay on your books — ring them when
                   something suits.
                 </p>
@@ -625,7 +625,7 @@ export function LeadDrawer({
                     key={p.label}
                     type="button"
                     onClick={() => setPlanDate(p.value())}
-                    className="px-2 py-0.5 rounded text-[11px] font-medium border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                    className="px-2 py-0.5 rounded text-xs font-medium border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
                   >
                     {p.label}
                   </button>
@@ -634,7 +634,7 @@ export function LeadDrawer({
                   <button
                     type="button"
                     onClick={() => { setPlanDate(''); setPlanNote('') }}
-                    className="text-[11px] text-slate-500 hover:text-slate-700 inline-flex items-center gap-0.5"
+                    className="text-xs text-slate-500 hover:text-slate-700 inline-flex items-center gap-0.5"
                   >
                     <X className="h-3 w-3" /> Clear
                   </button>
@@ -681,7 +681,7 @@ export function LeadDrawer({
               className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 resize-y"
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-500">
+              <span className="text-xs text-slate-500">
                 A note doesn&apos;t count as contacting them.
               </span>
               <button
@@ -701,7 +701,7 @@ export function LeadDrawer({
                   .map((c) => (
                     <li key={c.id} className="rounded-lg bg-amber-50/60 border border-amber-100 px-2.5 py-1.5">
                       <p className="text-sm text-slate-700 whitespace-pre-wrap">{c.body}</p>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[11px] text-slate-500">
                         {new Date(c.contactedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
                       </span>
                     </li>
@@ -731,10 +731,10 @@ export function LeadDrawer({
                       className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 hover:bg-slate-50 transition-colors"
                     >
                       {b.ref && (
-                        <span className="font-mono text-[10px] font-semibold text-slate-500 shrink-0">{b.ref}</span>
+                        <span className="font-mono text-[11px] font-semibold text-slate-500 shrink-0">{b.ref}</span>
                       )}
                       <span className="text-sm text-slate-800 truncate flex-1">{b.title}</span>
-                      <span className="text-[11px] text-slate-500 shrink-0">
+                      <span className="text-xs text-slate-500 shrink-0">
                         {[b.city, b.caza].filter(Boolean).join(', ')}
                       </span>
                     </a>
@@ -815,7 +815,7 @@ export function LeadDrawer({
               <Handshake className="h-3.5 w-3.5" /> Possible client matches
               {leadMatches.length > 0 && <span className="text-slate-400 font-normal normal-case">({leadMatches.length})</span>}
             </p>
-            <p className="text-[11px] text-slate-500 -mt-2 mb-3">
+            <p className="text-xs text-slate-500 -mt-2 mb-3">
               {!isSupply
                 ? 'Sellers/landlords in our CRM whose property could suit this client.'
                 : 'Buyers/renters in our CRM who are looking for what this client has.'}
@@ -828,7 +828,7 @@ export function LeadDrawer({
               <div className="space-y-2">
                 {leadMatches.map(({ lead: other, match }) => (
                   <div key={other.id} className="flex items-center gap-3 p-2 rounded-lg border border-slate-100">
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${scoreCls(match.score)}`}>{match.score}%</span>
+                    <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded shrink-0 ${scoreCls(match.score)}`}>{match.score}%</span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-slate-900 truncate">
                         {other.name} <span className="text-xs font-normal text-slate-400">· {TYPE_LABELS[other.type]}</span>
@@ -878,7 +878,7 @@ export function LeadDrawer({
               <div className="space-y-2">
                 {/* Near misses are worth a call even when they don't tick every box. */}
                 {nearMatches.length > 0 && strongMatches.length > 0 && (
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Strong fit</p>
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Strong fit</p>
                 )}
                 {[...strongMatches, ...nearMatches].map(({ listing: m, match }, idx) => {
                   const startsNear = idx === strongMatches.length && nearMatches.length > 0 && strongMatches.length > 0
@@ -887,7 +887,7 @@ export function LeadDrawer({
                   return (
                     <div key={m.id}>
                     {startsNear && (
-                      <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide pt-2 pb-1">
+                      <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide pt-2 pb-1">
                         Worth a call — close but not exact
                       </p>
                     )}
@@ -907,9 +907,9 @@ export function LeadDrawer({
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${scoreCls(match.score)}`}>{match.score}%</span>
+                          <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${scoreCls(match.score)}`}>{match.score}%</span>
                           {(m.isProject ? b?.ref : listingRef(m)) && (
-                            <span className="font-mono text-[10px] font-semibold text-slate-400 shrink-0">{m.isProject ? b?.ref : listingRef(m)}</span>
+                            <span className="font-mono text-[11px] font-semibold text-slate-400 shrink-0">{m.isProject ? b?.ref : listingRef(m)}</span>
                           )}
                           <p className="text-sm font-medium text-slate-900 truncate">{m.headline || b?.title || 'Listing'}</p>
                         </div>
@@ -917,7 +917,7 @@ export function LeadDrawer({
                           {match.reasons.slice(0, 3).join(' · ') || [b?.city, b?.caza].filter(Boolean).join(', ')}
                         </p>
                         {match.misses.length > 0 && (
-                          <p className="text-[11px] text-amber-600 mt-0.5 truncate">⚠ {match.misses.slice(0, 2).join(' · ')}</p>
+                          <p className="text-xs text-amber-600 mt-0.5 truncate">⚠ {match.misses.slice(0, 2).join(' · ')}</p>
                         )}
                       </div>
                       <div className="text-right shrink-0">
@@ -971,7 +971,7 @@ export function LeadDrawer({
                   <li key={m.id} className={`flex ${m.direction === 'OUT' ? 'justify-end' : 'justify-start'}`}>
                     <div className={`max-w-[85%] rounded-xl px-2.5 py-1.5 text-sm whitespace-pre-wrap break-words ${m.direction === 'OUT' ? 'bg-emerald-100 text-slate-900' : 'bg-slate-100 text-slate-900'}`}>
                       {m.body}
-                      <span className="block text-[11px] mt-0.5 text-right text-slate-600">
+                      <span className="block text-xs mt-0.5 text-right text-slate-600">
                         {new Date(m.sentAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>

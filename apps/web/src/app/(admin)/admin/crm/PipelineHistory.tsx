@@ -117,7 +117,7 @@ export function PipelineHistory({ leadId, market, refreshKey }: { leadId: string
           {lines.map((e) => (
             <li key={e.id} className="border-l-2 border-slate-200 pl-3">
               <p className="text-sm text-slate-800">{e.text}</p>
-              <p className="text-[11px] text-slate-500">{when(e.at)} · {e.by}</p>
+              <p className="text-xs text-slate-500">{when(e.at)} · {e.by}</p>
             </li>
           ))}
           <li className="border-l-2 border-slate-200 pl-3">
@@ -125,7 +125,7 @@ export function PipelineHistory({ leadId, market, refreshKey }: { leadId: string
               Came in{history.fromAd || history.source === 'FACEBOOK_AD' ? ' from an ad' : ` via ${history.source.replace(/_/g, ' ').toLowerCase()}`}
               {history.adLabel ? `: ${history.adLabel}` : ''}
             </p>
-            <p className="text-[11px] text-slate-500">{when(history.createdAt)}</p>
+            <p className="text-xs text-slate-500">{when(history.createdAt)}</p>
           </li>
         </ol>
       )}

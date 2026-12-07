@@ -160,7 +160,7 @@ export function AssigneePicker({
           className="fixed z-[70] w-[220px] rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
           style={{ top: at.top, left: at.left }}
         >
-          <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Looked after by</p>
+          <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Looked after by</p>
           {team.map((t) => {
             const on = ids.includes(t.id)
             return (

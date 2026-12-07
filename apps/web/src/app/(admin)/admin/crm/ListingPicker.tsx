@@ -115,7 +115,7 @@ export function ListingPicker({
                 <div className="h-20 xl:h-28 w-full bg-slate-100 flex items-center justify-center text-slate-300"><Building2 className="h-6 w-6" /></div>
               )}
               <div className="p-2.5 flex-1 flex flex-col">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   {c.deal === 'RENT' ? 'For rent' : c.isProject ? 'Project' : 'For sale'}
                 </p>
                 <p className="text-sm font-semibold text-slate-900 truncate">{c.title}</p>

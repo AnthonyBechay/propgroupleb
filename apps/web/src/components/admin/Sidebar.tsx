@@ -257,7 +257,7 @@ function SidebarNav({ onNavigate, onClose }: { onNavigate?: () => void; onClose?
           <span className="block text-base font-bold leading-tight text-white">Back office</span>
           <span
             className={cn(
-              'mt-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white',
+              'mt-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-semibold text-white',
               isSuperAdmin(role) ? 'bg-amber-600' : role === 'ADMIN' ? 'bg-zinc-700' : 'bg-emerald-700',
             )}
           >
@@ -291,7 +291,7 @@ function SidebarNav({ onNavigate, onClose }: { onNavigate?: () => void; onClose?
           {groups.map((group) => (
             <li key={group.id} className="-mx-2 mt-4 first:mt-2">
               {/* A label, not a button. Nothing here opens or closes. */}
-              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
+              <p className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-600">
                 {group.label}
               </p>
               <ul role="list" className="space-y-0.5">
@@ -310,7 +310,7 @@ function SidebarNav({ onNavigate, onClose }: { onNavigate?: () => void; onClose?
                         {item.badge && (counts[item.badge] ?? 0) > 0 && (
                           <span
                             className={cn(
-                              'ml-auto min-w-5 h-5 px-1.5 rounded-full text-[11px] font-semibold inline-flex items-center justify-center',
+                              'ml-auto min-w-5 h-5 px-1.5 rounded-full text-xs font-semibold inline-flex items-center justify-center',
                               item.badge === 'inbox' ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white',
                             )}
                             aria-label={`${counts[item.badge]} new`}

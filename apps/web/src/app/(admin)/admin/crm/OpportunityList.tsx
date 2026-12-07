@@ -107,14 +107,14 @@ export function OpportunityList({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {isClient ? <Handshake className="h-3.5 w-3.5 text-slate-400 shrink-0" /> : <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />}
                   {o.subject?.ref && (
-                    <span className="shrink-0 font-mono text-[10px] font-semibold text-slate-500">{o.subject.ref}</span>
+                    <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-500">{o.subject.ref}</span>
                   )}
                   <span className={`text-sm font-medium truncate ${isRejected ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
                     {title}
                   </span>
-                  <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${meta.cls}`}>{meta.label}</span>
+                  <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded ${meta.cls}`}>{meta.label}</span>
                   {o.matchScore != null && (
-                    <span className="text-[10px] font-bold text-slate-400">{o.matchScore}%</span>
+                    <span className="text-[11px] font-bold text-slate-400">{o.matchScore}%</span>
                   )}
                 </div>
                 {subtitle && <p className="text-xs text-slate-500 truncate mt-0.5">{subtitle}</p>}
@@ -219,10 +219,10 @@ export function OpportunityList({
                 {/* Closing form appears inline once "Deal closed" is pressed */}
                 {closingId === o.id && (
                   <div className="w-full mt-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 space-y-2">
-                    <p className="text-[11px] font-semibold text-emerald-800">What did it close at?</p>
+                    <p className="text-xs font-semibold text-emerald-800">What did it close at?</p>
                     <div className={`grid gap-2 ${canSeeMoney ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
                       <label className="block">
-                        <span className="text-[10px] text-slate-500">Sold price</span>
+                        <span className="text-[11px] text-slate-500">Sold price</span>
                         <input
                           type="number" min="0" value={soldPrice}
                           onChange={(e) => setSoldPrice(e.target.value)}
@@ -231,7 +231,7 @@ export function OpportunityList({
                       </label>
                       {canSeeMoney && (
                         <label className="block">
-                          <span className="text-[10px] text-slate-500">Our commission (USD)</span>
+                          <span className="text-[11px] text-slate-500">Our commission (USD)</span>
                           <input
                             type="number" min="0" value={commission}
                             onChange={(e) => setCommission(e.target.value)}
@@ -308,7 +308,7 @@ export function OpportunityList({
                     <button
                       key={r}
                       onClick={() => setReason(r)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                      className={`px-2 py-0.5 rounded text-xs font-medium border transition-colors ${
                         reason === r ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                       }`}
                     >
@@ -355,7 +355,7 @@ function ActionBtn({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border bg-white transition-colors disabled:opacity-50 ${cls}`}
+      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border bg-white transition-colors disabled:opacity-50 ${cls}`}
     >
       {icon}{children}
     </button>

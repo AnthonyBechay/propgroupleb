@@ -531,9 +531,12 @@ router.get(
   '/requests',
   authenticateToken,
   requireStaff,
-  asyncHandler(async (_req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
+    // An agent sees the links they made, as with signed agreements: each row
+    // carries its token, and a token is enough to sign.
+    const user = (req as AuthenticatedRequest).user;
     const rows = await prisma.viewingAgreementRequest.findMany({
-      where: { status: 'PENDING', expiresAt: { gt: new Date() } },
+      where: { status: 'PENDING', expiresAt: { gt: new Date() }, ...(user.role === 'AGENT' ? { agentId: user.id } : {}) },
       orderBy: { createdAt: 'desc' },
       take: 50,
       select: { id: true, token: true, clientName: true, agentName: true, details: true, openedAt: true, expiresAt: true, createdAt: true },
@@ -552,8 +555,9 @@ router.post(
   authenticateToken,
   requireStaff,
   asyncHandler(async (req: Request, res: Response) => {
+    const user = (req as AuthenticatedRequest).user;
     const { count } = await prisma.viewingAgreementRequest.updateMany({
-      where: { id: req.params.id, status: 'PENDING' },
+      where: { id: req.params.id, status: 'PENDING', ...(user.role === 'AGENT' ? { agentId: user.id } : {}) },
       data: { status: 'CANCELLED', cancelledAt: new Date() },
     });
     if (!count) { sendError(res, 409, 'This link was already signed or cancelled'); return; }

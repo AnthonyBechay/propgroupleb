@@ -153,7 +153,7 @@ export default function AgreementPage({ params }: { params: Promise<{ id: string
             <p className="mt-1 text-sm text-slate-800">{new Date(a.signedAt).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}</p>
             <p className="mt-3">Terms version {a.termsVersion}</p>
             {a.signedIp && <p>IP {a.signedIp}</p>}
-            <p className="mt-1 break-all font-mono text-[10px] text-slate-400">SHA-256 {a.documentHash}</p>
+            <p className="mt-1 break-all font-mono text-[11px] text-slate-400">SHA-256 {a.documentHash}</p>
           </div>
         </div>
       </article>

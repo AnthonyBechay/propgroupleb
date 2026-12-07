@@ -992,7 +992,7 @@ export function InboxView({
                   {/* A first contact nobody has answered yet. Goes once we reply,
                       or after a day either way. */}
                   {!t.answered && Date.now() - new Date(t.createdAt).getTime() < 86_400_000 && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-semibold">New</span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-semibold">New</span>
                   )}
                   {t.lead && (
                     <span className="text-xs text-slate-600 inline-flex items-center gap-1">
@@ -1253,7 +1253,7 @@ export function InboxView({
                         &ldquo;{m.transcript}&rdquo;
                       </span>
                     )}
-                    <span className="flex items-center justify-end gap-1 text-[11px] mt-1 text-slate-600">
+                    <span className="flex items-center justify-end gap-1 text-xs mt-1 text-slate-600">
                       {m.direction === 'OUT' && m.origin && (
                         <>
                           {m.origin === 'AI' ? <Bot className="h-3 w-3" /> : m.origin === 'PHONE' ? <Smartphone className="h-3 w-3" /> : null}
@@ -1282,7 +1282,7 @@ export function InboxView({
                         </span>
                       </span>
                     ) : (
-                      <span className="flex items-center justify-end gap-1 text-[11px] mt-1 text-slate-600">
+                      <span className="flex items-center justify-end gap-1 text-xs mt-1 text-slate-600">
                         <Loader2 className="h-3 w-3 animate-spin" /> Sending
                       </span>
                     )}

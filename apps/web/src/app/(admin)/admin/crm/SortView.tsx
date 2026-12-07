@@ -111,7 +111,7 @@ function PhoneButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 text-[11px] font-medium leading-tight disabled:opacity-40 ${
+      className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 text-xs font-medium leading-tight disabled:opacity-40 ${
         dark ? 'border-slate-900 bg-slate-900 text-white'
         : danger ? 'border-red-200 bg-white text-red-700'
         : 'border-slate-200 bg-white text-slate-800'
@@ -533,7 +533,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-slate-900">{current.name}</span>
-                    <span className={`rounded px-1.5 py-0.5 text-[11px] ${MARKET_META[current.market].cls}`}>{MARKET_META[current.market].label}</span>
+                    <span className={`rounded px-1.5 py-0.5 text-xs ${MARKET_META[current.market].cls}`}>{MARKET_META[current.market].label}</span>
                     {current.chat?.channel === 'INSTAGRAM'
                       ? <Instagram className="h-4 w-4 text-pink-600" />
                       : current.chat ? <MessageCircle className="h-4 w-4 text-emerald-600" /> : null}
@@ -588,7 +588,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                         <Attachment m={m} />
                         {!(m.mediaUrl && /^\[\w+\]$/.test(m.body)) && m.body}
                         {m.transcript && <span className="mt-1 block italic text-slate-700">&ldquo;{m.transcript}&rdquo;</span>}
-                        <span className="mt-1 flex items-center justify-end gap-1 text-[11px] text-slate-500">
+                        <span className="mt-1 flex items-center justify-end gap-1 text-xs text-slate-500">
                           {m.direction === 'OUT' && (m.origin === 'AI' ? <Bot className="h-3 w-3" /> : <UserRound className="h-3 w-3" />)}
                           {clock(m.sentAt)}
                         </span>
@@ -675,7 +675,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                 >
                   <CalendarCheck className="h-4 w-4 shrink-0" />
                   <span className="flex-1">Serious: book a {meeting ? 'meeting' : 'viewing'}</span>
-                  <kbd className="hidden text-[11px] text-slate-400 lg:inline">1</kbd>
+                  <kbd className="hidden text-xs text-slate-400 lg:inline">1</kbd>
                 </button>
               )}
               {DECISIONS.map((d) => {
@@ -689,7 +689,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span className="flex-1">{d.label}</span>
-                    <kbd className="hidden text-[11px] text-slate-400 lg:inline">{d.key}</kbd>
+                    <kbd className="hidden text-xs text-slate-400 lg:inline">{d.key}</kbd>
                   </button>
                 )
               })}
@@ -700,7 +700,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               >
                 <Phone className="h-4 w-4 shrink-0" />
                 <span className="flex-1">I called them</span>
-                <kbd className="hidden text-[11px] text-slate-400 lg:inline">L</kbd>
+                <kbd className="hidden text-xs text-slate-400 lg:inline">L</kbd>
               </button>
               <button onClick={back} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 lg:hidden">
                 <ArrowLeft className="h-4 w-4" /> Back
@@ -708,7 +708,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               <button onClick={skip} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50">
                 <SkipForward className="h-4 w-4 shrink-0" />
                 <span className="flex-1 text-left">Skip for now</span>
-                <kbd className="hidden text-[11px] text-slate-400 lg:inline">S</kbd>
+                <kbd className="hidden text-xs text-slate-400 lg:inline">S</kbd>
               </button>
             </div>
             <div className="flex gap-2 text-sm">
@@ -728,7 +728,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                 </Link>
               )}
             </div>
-            <p className="hidden text-[11px] leading-relaxed text-slate-400 lg:block">
+            <p className="hidden text-xs leading-relaxed text-slate-400 lg:block">
               Keys: 1–7 decide · L logged a call · S skip · ← back · R reply · N note · U undo · C client card
             </p>
           </aside>
@@ -754,7 +754,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               placeholder="Note: what you're waiting for, or what was said"
               className="min-h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-slate-400 focus:outline-none"
             />
-            <p className="text-[11px] text-slate-500">The note goes with Called, Checking or a ping. Type it, then pick one below or on the bar.</p>
+            <p className="text-xs text-slate-500">The note goes with Called, Checking or a ping. Type it, then pick one below or on the bar.</p>
             <div className="grid grid-cols-2 gap-2">
               <SheetButton icon={Clock} label="Ping in 3 days" onClick={() => decide(DECISIONS[0])} />
               <SheetButton icon={Clock} label="Ping in a week" onClick={() => decide(DECISIONS[1])} />
@@ -820,7 +820,7 @@ function History({ lead }: { lead: Lead | null }) {
       {lead.notes && (
         <div className="flex justify-start">
           <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-white px-3 py-2 text-sm text-slate-900 shadow-sm">
-            <span className="mb-1 block text-[11px] font-medium text-slate-500">What they sent</span>
+            <span className="mb-1 block text-xs font-medium text-slate-500">What they sent</span>
             {lead.notes}
           </div>
         </div>
@@ -830,7 +830,7 @@ function History({ lead }: { lead: Lead | null }) {
         return (
           <div key={c.id} className={`flex ${theirs ? 'justify-start' : 'justify-end'}`}>
             <div className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${theirs ? 'bg-white text-slate-900 shadow-sm' : 'bg-slate-200 text-slate-900'}`}>
-              <span className="mb-1 block text-[11px] font-medium text-slate-500">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
                 {c.channel === 'NOTE' ? (theirs ? 'They wrote' : 'Note') : c.channel.toLowerCase()} · {clock(c.contactedAt)}
               </span>
               {c.body}
@@ -1006,7 +1006,7 @@ function PlannedView({ switcher }: { switcher: React.ReactNode }) {
             }`}
           >
             <span className="text-lg leading-tight">{data ? n : '–'}</span>
-            <span className={`text-[11px] ${section === key ? 'text-white/70' : 'text-slate-500'}`}>{label}</span>
+            <span className={`text-xs ${section === key ? 'text-white/70' : 'text-slate-500'}`}>{label}</span>
           </button>
         ))}
       </div>
@@ -1240,7 +1240,7 @@ function OwnerSort({
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
               <button onClick={() => void decide('IN_REVIEW')} disabled={busy} className="col-span-2 inline-flex min-h-12 items-center gap-2 rounded-lg bg-slate-900 px-3 text-left text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40 lg:col-span-1">
                 <Search className="h-4 w-4 shrink-0" /><span className="flex-1">Worth it: start review</span>
-                <kbd className="hidden text-[11px] text-slate-400 lg:inline">1</kbd>
+                <kbd className="hidden text-xs text-slate-400 lg:inline">1</kbd>
               </button>
               <Link href={`/admin/submissions?open=${current.id}`} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50">
                 <ExternalLink className="h-4 w-4 shrink-0" /><span className="flex-1">Price &amp; publish</span>
@@ -1252,14 +1252,14 @@ function OwnerSort({
               )}
               <button onClick={() => void decide('REJECTED')} disabled={busy} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40">
                 <ThumbsDown className="h-4 w-4 shrink-0" /><span className="flex-1">Reject</span>
-                <kbd className="hidden text-[11px] text-slate-400 lg:inline">7</kbd>
+                <kbd className="hidden text-xs text-slate-400 lg:inline">7</kbd>
               </button>
               <button onClick={back} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 lg:hidden">
                 <ArrowLeft className="h-4 w-4" /> Back
               </button>
               <button onClick={skip} className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50">
                 <SkipForward className="h-4 w-4 shrink-0" /><span className="flex-1 text-left">Skip for now</span>
-                <kbd className="hidden text-[11px] text-slate-400 lg:inline">S</kbd>
+                <kbd className="hidden text-xs text-slate-400 lg:inline">S</kbd>
               </button>
             </div>
           </aside>

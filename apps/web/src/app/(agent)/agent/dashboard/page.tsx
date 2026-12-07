@@ -3,8 +3,9 @@ import AgentDashboardClient from './AgentDashboardClient'
 import { Loader2 } from 'lucide-react'
 
 export const metadata = {
-  title: 'Agent Dashboard | PropGroup',
+  title: { absolute: 'Agent Dashboard | PropGroup' },
   description: 'Manage your properties and client inquiries',
+  robots: { index: false, follow: false },
 }
 
 export default function AgentDashboardPage() {
