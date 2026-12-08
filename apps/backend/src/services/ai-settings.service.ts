@@ -128,6 +128,12 @@ export interface ChatAiSettings {
    * to their phones (flag_ready_client). Empty = the whole team.
    */
   closers: string[];
+  /**
+   * The free 15-minute WhatsApp call (Mon–Fri 10–18 Beirut, see
+   * call-booking.service.ts): whether the assistant offers and books it, and
+   * who takes it. Null = the first "serious clients" person, else the first admin.
+   */
+  calls: { enabled: boolean; takenBy: string | null };
 }
 
 export function defaultChatAiSettings(): ChatAiSettings {
@@ -145,6 +151,7 @@ export function defaultChatAiSettings(): ChatAiSettings {
     knowledge: [],
     guidance: '',
     closers: [],
+    calls: { enabled: true, takenBy: null },
     followUp: {
       enabled: false,
       afterDays: 7,
@@ -198,6 +205,10 @@ export async function getChatAiSettings(): Promise<ChatAiSettings> {
       : [],
     guidance: typeof saved.guidance === 'string' ? saved.guidance : '',
     closers: Array.isArray(saved.closers) ? saved.closers.filter((id): id is string => typeof id === 'string') : [],
+    calls: {
+      enabled: typeof saved.calls?.enabled === 'boolean' ? saved.calls.enabled : d.calls.enabled,
+      takenBy: typeof saved.calls?.takenBy === 'string' ? saved.calls.takenBy : null,
+    },
     followUp: {
       enabled: typeof followUp.enabled === 'boolean' ? followUp.enabled : d.followUp.enabled,
       afterDays: oneOf(followUp.afterDays, [3, 5, 7, 14] as const, d.followUp.afterDays),

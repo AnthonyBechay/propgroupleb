@@ -1630,6 +1630,12 @@ model Lead {
   nextContactAt       DateTime?
   // What the planned contact is for, shown next to the date.
   nextContactNote     String?
+  // "CALL" when the planned contact is a booked free call (15 min, WhatsApp
+  // call) — offered by the assistant or booked by the team. Null = a plain
+  // reminder. Calls are kept from clashing for the person taking them.
+  nextContactKind     String?
+  // Who in the office takes it: a user id. Shown on the card, changeable there.
+  nextContactBy       String?
   // When someone pressed "Ping later". A snooze holds until the date even if
   // the client wrote last — unless they write again AFTER this moment.
   snoozedAt           DateTime?
@@ -1704,6 +1710,7 @@ model Lead {
   @@index([status])
   @@index([type])
   @@index([nextContactAt])
+  @@index([nextContactKind, nextContactAt])
   @@index([subStatus])
   @@index([userId])
   @@index([createdAt])

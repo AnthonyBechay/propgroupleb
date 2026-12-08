@@ -1,6 +1,7 @@
 'use client'
 
 import { AssigneePicker, useTeam } from './Assignees'
+import { FreeCallPanel } from './FreeCall'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ClientAgreements } from './ClientAgreements'
@@ -457,6 +458,8 @@ export function LeadDrawer({
               </span>
             )}
           </div>
+
+          <FreeCallPanel lead={l} team={team} onChanged={() => { void load(); onChanged() }} />
 
           {/* Why this client is still open — the answer to "he's Active, and?" */}
           <div className="mt-3 pt-3 border-t border-slate-100">

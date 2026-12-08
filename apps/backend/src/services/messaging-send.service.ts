@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '@propgroup/db';
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -35,13 +36,30 @@ export function replyWindowOpen(lastInboundAt: Date | null): boolean {
   return Boolean(lastInboundAt && Date.now() - lastInboundAt.getTime() < REPLY_WINDOW_MS);
 }
 
-async function postJson(url: string, headers: Record<string, string>, body: unknown): Promise<any> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
-  });
+/**
+ * The send may or may not have gone out: it timed out or the connection
+ * dropped after the request left. Sending again is how a client got the same
+ * message twice — YCloud fetches a photo before it answers, which can take
+ * longer than we waited, and the photo arrived anyway.
+ */
+export class SendUncertainError extends AppError {
+  constructor(cause: string) {
+    super(`No answer from the messaging service in time (${cause}). The message may still arrive — check the phone before sending it again.`, 504);
+  }
+}
+
+async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 15_000): Promise<any> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    throw new SendUncertainError((err as Error).message);
+  }
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) {
     const reason = json?.error?.message ?? json?.message ?? `HTTP ${res.status}`;
@@ -52,17 +70,22 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
 }
 
 /** Returns the platform ids the sent message may later be echoed under. */
-async function sendWhatsApp(to: string, text: string, imageUrl?: string): Promise<{ id: string; altId?: string }> {
+async function sendWhatsApp(to: string, text: string, imageUrl: string | undefined, ref: string): Promise<{ id: string; altId?: string }> {
   const json = await postJson(
     'https://api.ycloud.com/v2/whatsapp/messages/sendDirectly',
     { 'X-API-Key': process.env.YCLOUD_API_KEY as string },
     {
       from: process.env.YCLOUD_WHATSAPP_FROM,
       to: `+${to}`,
+      // Comes back on the delivery receipts, so a send we stopped waiting for
+      // still gets its ticks.
+      externalId: ref,
       ...(imageUrl
         ? { type: 'image', image: { link: imageUrl, caption: text } }
         : { type: 'text', text: { body: text } }),
-    }
+    },
+    // YCloud downloads the photo before it answers.
+    imageUrl ? 45_000 : 15_000
   );
   const id = json.wamid ?? json.id;
   if (!id) throw new AppError('The message was sent but YCloud returned no id', 502);
@@ -114,22 +137,36 @@ export async function sendReply(
   const body = text.trim().slice(0, 4000);
   if (!body) throw new AppError('Empty message', 400);
 
+  const ref = `pg-${randomUUID()}`;
   const deliver = (image?: string) =>
     conversation.channel === 'WHATSAPP'
-      ? sendWhatsApp(conversation.externalId, body, image)
+      ? sendWhatsApp(conversation.externalId, body, image, ref)
       : sendInstagram(conversation.externalId, body, image);
 
   let sent: { id: string; altId?: string };
   try {
     sent = await deliver(imageUrl);
   } catch (err) {
-    if (!imageUrl) throw err;
-    // WhatsApp refuses some photos (a format it does not take, a file too
-    // large, a link it cannot fetch). The words matter more than the picture,
-    // and the link in them leads to every photo anyway — send them without it.
-    logger.warn('Photo not accepted, sending the text alone', { conversation: conversationId, image: imageUrl, error: (err as Error).message });
-    imageUrl = undefined;
-    sent = await deliver();
+    if (err instanceof SendUncertainError && conversation.channel === 'WHATSAPP') {
+      // Never send it again: it usually arrived. Stored under our own
+      // reference, which YCloud's receipts carry, so it is matched up later.
+      logger.warn('Chat send: no answer in time, stored without resending', {
+        conversation: conversationId,
+        withPhoto: Boolean(imageUrl),
+        error: err.message,
+      });
+      sent = { id: ref };
+    } else if (imageUrl && !(err instanceof SendUncertainError)) {
+      // WhatsApp refuses some photos (a format it does not take, a file too
+      // large, a link it cannot fetch). The words matter more than the picture,
+      // and the link in them leads to every photo anyway — send them without it.
+      // Only on a clear refusal: after a timeout the photo may be on its way.
+      logger.warn('Photo not accepted, sending the text alone', { conversation: conversationId, image: imageUrl, error: (err as Error).message });
+      imageUrl = undefined;
+      sent = await deliver();
+    } else {
+      throw err;
+    }
   }
 
   await recordChatMessage({

@@ -84,7 +84,7 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const conversation = await prisma.conversation.findUnique({
       where: { id: req.params.id },
-      include: { lead: { select: { id: true, name: true, status: true, market: true, type: true, intents: true, flaggedAt: true, flagNote: true, holdAt: true, holdKind: true, holdNote: true } } },
+      include: { lead: { select: { id: true, name: true, status: true, market: true, type: true, intents: true, flaggedAt: true, flagNote: true, holdAt: true, holdKind: true, holdNote: true, assignees: true, nextContactAt: true, nextContactNote: true, nextContactKind: true, nextContactBy: true } } },
     });
     if (!conversation) {
       sendNotFound(res, 'Conversation');
@@ -344,7 +344,7 @@ router.post(
       // them in "To answer" after the reply.
       await prisma.lead.updateMany({
         where: { id: thread.leadId, nextContactAt: { lte: new Date() } },
-        data: { nextContactAt: null, nextContactNote: null },
+        data: { nextContactAt: null, nextContactNote: null, nextContactKind: null, nextContactBy: null },
       });
     }
     await logAdminAction('INBOX_REPLY', 'Conversation', req.params.id, {}, req as AuthenticatedRequest);

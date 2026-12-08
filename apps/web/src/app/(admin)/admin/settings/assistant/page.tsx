@@ -41,6 +41,7 @@ interface Settings {
   followUp: FollowUp
   /** Who serious, ready-to-buy clients are sent to. Empty = everyone. */
   closers?: string[]
+  calls?: { enabled: boolean; takenBy: string | null }
 }
 
 interface FollowUp {
@@ -351,6 +352,8 @@ export default function AiSettingsPage() {
 
       <Closers value={settings.closers ?? []} onChange={(closers) => update({ closers })} />
 
+      <FreeCalls value={settings.calls ?? { enabled: true, takenBy: null }} onChange={(calls) => update({ calls })} />
+
       <section className="bg-white border border-slate-200 rounded-xl p-4">
         <h2 className="text-sm font-semibold text-slate-900">Priority projects</h2>
         <p className="text-sm text-slate-600 mt-1">
@@ -609,6 +612,43 @@ export default function AiSettingsPage() {
 }
 
 /** Who gets the serious clients: flagged on the board, put on the card, pushed to their phone. */
+function FreeCalls({ value, onChange }: { value: { enabled: boolean; takenBy: string | null }; onChange: (v: { enabled: boolean; takenBy: string | null }) => void }) {
+  const team = useTeam()
+  return (
+    <section className="bg-white border border-slate-200 rounded-xl p-4">
+      <h2 className="text-sm font-semibold text-slate-900">Free call</h2>
+      <p className="text-xs text-slate-600 mt-1 mb-3">
+        A 15-minute WhatsApp call, Monday to Friday 10:00–18:00 Beirut time. Once a client is engaged (payment plans,
+        comparing options, how to buy), the assistant offers two or three free times instead of more properties and books
+        the one they pick. It shows on the client card and in Today, the person taking it is notified when it is booked and
+        10 minutes before, and nobody is booked twice for the same time. The client gets no automatic reminder.
+      </p>
+      <label className="flex items-center gap-3 cursor-pointer min-h-11">
+        <input
+          type="checkbox"
+          checked={value.enabled}
+          onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
+          className="h-4 w-4 rounded border-slate-300"
+        />
+        <span className="text-sm text-slate-900">The assistant offers and books the free call</span>
+      </label>
+      {team.length > 0 && (
+        <label className="mt-2 flex items-center gap-3 text-sm text-slate-900">
+          Calls are taken by
+          <select
+            value={value.takenBy ?? ''}
+            onChange={(e) => onChange({ ...value, takenBy: e.target.value || null })}
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm"
+          >
+            <option value="">The first of “Serious clients go to”</option>
+            {team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+      )}
+    </section>
+  )
+}
+
 function Closers({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
   const team = useTeam()
   if (team.length === 0) return null

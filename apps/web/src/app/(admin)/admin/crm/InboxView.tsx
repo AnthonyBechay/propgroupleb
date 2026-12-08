@@ -14,6 +14,8 @@ import { canDeleteConversations } from '@/lib/permissions'
 import { ChatSuggestion, type Suggestion } from './ChatSuggestion'
 import { ListingPicker } from './ListingPicker'
 import { ClientMoveButton } from './ClientMove'
+import { AssigneePicker, useTeam } from './Assignees'
+import { CallPill } from './FreeCall'
 import type { LeadType } from './types'
 import { PushToggle, registerInboxWorker } from './PushToggle'
 import { reportProblem, watchForProblems } from '@/lib/utils/client-problems'
@@ -39,6 +41,12 @@ interface ThreadLead {
   holdKind?: 'CHECKING' | 'PARKED' | null
   holdNote?: string | null
   flagNote?: string | null
+  /** Only on the open chat: who looks after them, and a booked free call. */
+  assignees?: string[]
+  nextContactAt?: string | null
+  nextContactNote?: string | null
+  nextContactKind?: string | null
+  nextContactBy?: string | null
 }
 
 interface Thread {
@@ -341,6 +349,7 @@ export function InboxView({
     return () => window.removeEventListener('popstate', onBack)
   }, [checkAfterBack])
   useEffect(() => watchForProblems(), [])
+  const team = useTeam()
   const [detail, setDetail] = useState<ThreadDetail | null>(null)
   // The open chat could not be loaded, as opposed to still being on its way.
   const [detailFailed, setDetailFailed] = useState(false)
@@ -1054,7 +1063,21 @@ export function InboxView({
               </button>
               <ChannelIcon channel={detail.channel} className="h-5 w-5 shrink-0 hidden sm:block" />
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-slate-900 truncate">{threadName(detail)}</p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <p className="font-semibold text-slate-900 truncate">{threadName(detail)}</p>
+                  {/* Whose client this is, changed from the chat — and their call, if one is booked. */}
+                  {detail.lead && (
+                    <AssigneePicker
+                      key={detail.lead.id}
+                      leadId={detail.lead.id}
+                      value={detail.lead.assignees ?? []}
+                      team={team}
+                      size={22}
+                      onChanged={() => { onChanged() }}
+                    />
+                  )}
+                  {detail.lead && <CallPill lead={detail.lead} team={team} onClick={() => onOpenLead(detail.lead!.id)} />}
+                </div>
                 {detail.channel === 'WHATSAPP' && threadName(detail) !== `+${detail.externalId}` && (
                   <p className="text-xs text-slate-500 truncate">+{detail.externalId}</p>
                 )}

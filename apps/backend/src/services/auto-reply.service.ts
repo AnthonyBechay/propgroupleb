@@ -11,6 +11,7 @@ import { linkConversationToLead } from './messaging-intake.service.js';
 import { applyToLead, isPlaceholderName, noteNameFromReply, OFFER_KINDS, savePropertyOffer } from './chat-client-update.service.js';
 import { canSendOn, replyWindowOpen, sendReply } from './messaging-send.service.js';
 import { extractKeyFromUrl, getFileStream } from './upload.service.js';
+import { bookCall, callTaker, describeCallTime, freeCallSlots } from './call-booking.service.js';
 
 /**
  * The chat assistant on WhatsApp and Instagram.
@@ -406,6 +407,19 @@ const TOOLS: ChatTool[] = [
     },
   },
   {
+    name: 'book_call',
+    description:
+      'Book the free 15-minute WhatsApp call, once the client has picked one of the times offered to them. Only a time from the "Free call" list you were given, copied exactly. The result says whether it is booked; then confirm the day and time to them in a sentence, and that we will WhatsApp-call them then.',
+    parameters: {
+      type: 'object',
+      properties: {
+        at: { type: 'string', description: 'The chosen time exactly as listed, e.g. "2026-12-09T09:00:00.000Z".' },
+        note: { type: 'string', description: 'One line in English for whoever takes the call: what they want to talk about, e.g. "1-bed at Phirosmani, budget ~$60k, compare payment plans".' },
+      },
+      required: ['at', 'note'],
+    },
+  },
+  {
     name: 'hand_off_to_team',
     description:
       'Pass the conversation to a person. Use when the client asks for one, is upset, wants to negotiate or book a viewing, or asks something you cannot answer. Still write a short reply telling them a colleague will message them.',
@@ -741,6 +755,50 @@ export function whatsappText(text: string): string {
     .replace(/^\s*[*-]\s+/gm, '• ');
 }
 
+const LINK = /\[([^\]\n]*)\]\(([^)\s]+)\)|(?:https?:\/\/|www\.)[^\s)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|ge|lb|ae|co)\/[^\s)\]]*/gi;
+const REF = /\bPG-\d+(?:-\d+)?\b/gi;
+
+/**
+ * The model sometimes writes the properties out itself — name, code, price and
+ * a link it made up ("https://propgroup.com/properties/PG-1074", a domain that
+ * is not ours) — and then the real cards go under it, so the client got every
+ * property twice, the first time with a dead link. Cut out every block that
+ * lists a property, hand back the codes it named so they are attached as
+ * cards, and remove any link that is not one we gave it.
+ */
+export function removeTypedListings(text: string, allowedUrls: string[]): { text: string; refs: string[]; links: number } {
+  const allowed = new Set(allowedUrls.map((u) => u.replace(/\/$/, '').toLowerCase()));
+  const isAllowed = (url: string) => allowed.has(url.replace(/[.,;:!?]+$/, '').replace(/\/$/, '').toLowerCase());
+  const refs: string[] = [];
+  let links = 0;
+  const blocks = text.split(/\n\s*\n/);
+  const kept = blocks.filter((block) => {
+    const named = block.match(REF) ?? [];
+    if (!named.length) return true;
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    // A card has a link, the "·" separators, or is a few short lines; a
+    // sentence that happens to mention a code is left alone.
+    const looksLikeCard = LINK.test(block) || block.includes(' · ') || (lines.length >= 2 && lines.every((l) => l.length <= 90));
+    LINK.lastIndex = 0;
+    if (!looksLikeCard) return true;
+    refs.push(...named.map((r) => r.toUpperCase()));
+    return false;
+  });
+  // Never cut the whole message: then only the links go.
+  const body = kept.length ? kept.join('\n\n') : text;
+  const cleaned = body
+    .replace(LINK, (match, label?: string, url?: string) => {
+      if (isAllowed(url ?? match)) return match;
+      links += 1;
+      return label ? label : '';
+    })
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  return { text: cleaned || text, refs: [...new Set(refs)], links };
+}
+
 /**
  * A note for the team, written where the reply to the client belongs. The model
  * keeps a running summary about "the client" beside every reply, and any text it
@@ -773,9 +831,11 @@ ${LANGUAGE_RULE[replyStyle]}${thisReply ? `\n- ${thisReply}` : ''}
 
 What to do:
 - Work out what they need from what you already know, and ask only for what is genuinely missing, one question at a time. Never ask something the ad they came from, their earlier messages or the notes below already answer.
-- If they ask for a video, more photos, a call or a visit, do not just send the same property again: the team has videos and can call. Say a colleague will send it shortly, and call hand_off_to_team with what they asked for.
+- Go slowly, like a person who wants to help rather than sell. Answer what they asked, then get to know them: are they buying to live in, to rent out, or as an investment, and roughly what budget? One question per message. Never push a project they did not ask about, and never send several in a row.
+- The next step we want is the free call, not more properties: a 15-minute WhatsApp call where someone from the office explains the options, payment plans and how buying works. Offer it once they are engaged (they ask about payment plans, compare options, ask what you recommend, or ask how to buy or reserve), or whenever they ask to talk. Offer two or three times from the "Free call" list below in a short sentence, and when they pick one, call book_call. If they decline, carry on helping and do not offer it again.
+- If they ask for a video or more photos, do not just send the same property again: the team has videos. Say a colleague will send it shortly, and call hand_off_to_team with what they asked for.
 - Each reply is one message and costs money to send. Say everything for this turn in that one reply; never plan a follow-up message.
-- As soon as you know the country and either a budget, an area or a project, call search_listings and attach the best matches with send_listings. Two or three well-matched options beat many. If nothing fits, say so plainly and ask what they could flex on.
+- Once you know the country and either a budget, an area or a project, call search_listings and attach the one that fits best with send_listings. Send a second only when they ask for options or to compare. If nothing fits, say so plainly and ask what they could flex on.
 - Each time the client tells you a requirement, call save_client_requirements.
 - Be quick: once you have what you need, write your reply in the SAME turn as send_listings, save_client_requirements and update_conversation_summary — do not make a separate turn just for those.
 - Results marked "priority" are the projects the office most wants to sell. When one fits what the client asked for, recommend it first and use its "whyRecommend" to say why it is a good choice. Never push one that does not fit their budget or what they asked for.
@@ -793,9 +853,9 @@ Hard rules:
 - If a place or project name in a voice note is unclear, or is not one we have stock in, ask the client to confirm it before searching.
 - Only state facts about a property that search_listings or get_property_details returned, that the office's answers below give, or that a colleague has already told this client. Never invent or estimate a price, availability, yield, payment plan, delivery date, distance (to the sea or anything else: only distanceToSea from get_property_details) or legal detail — if it is not there, say a colleague will confirm it.
 - Never mention owners, sellers, developers' terms, commission, fees, discounts or anything about how PropGroup is paid. If asked, say a colleague will go through the details.
-- Never negotiate, never confirm a viewing time, never ask for ID or payment details.
+- Never negotiate, never confirm a viewing time (the free call is the only thing you book), never ask for ID or payment details.
 - A serious, pleasant buyer (name given, engaged, asking how to reserve, about the contract, a specific unit's availability, a call or a visit, or with a clear budget and timing) is someone the owner wants to close personally: call flag_ready_client once, and keep helping them as usual.
-- Hand off only when it is really needed: the client asks for a person, is upset, wants to negotiate or to book a viewing, or asks something that is neither in the search results nor on the property's page. Then call hand_off_to_team and tell them a member of the team will message them shortly.
+- Hand off only when it is really needed: the client asks for a person right now, is upset, wants to negotiate or to book a viewing, or asks something that is neither in the search results nor on the property's page. Then call hand_off_to_team and tell them a member of the team will message them shortly.
 
 ${context}`;
 }
@@ -916,7 +976,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       lead: {
         select: {
           id: true, name: true, source: true, adId: true, adLabel: true, market: true, askingFor: true,
-          budgetMax: true, minBeds: true, areas: true, type: true,
+          budgetMax: true, minBeds: true, areas: true, type: true, whatsapp: true, phone: true,
         },
       },
     },
@@ -1188,7 +1248,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const preferred = preferredCards.length
     ? [
         (adText || fromAd) && !firstReply
-          ? 'The client has not named a project, but they came from the advert and asked about it. Do not make them answer questions first: in this reply attach the one or two projects from the office\'s preferred list below that best match the advert (most wanted first) with send_listings, say in a sentence what each offers and its starting price, then ask ONE question — their budget, or whatever is still missing. If they have already ignored a question, do not ask it again: send options instead. Never push one that is clearly over a budget they gave.'
+          ? 'The client has not named a project, but they came from the advert and asked about it. Do not make them answer questions first: in this reply attach the one project from the office\'s preferred list below that best matches the advert (most wanted first) with send_listings, say in a sentence what it offers and its starting price, then ask ONE question — their budget, or whatever is still missing. If they have already ignored a question, do not ask it again: send options instead. Never push one that is clearly over a budget they gave.'
           : 'The client has not named a project. Ask their budget and where they would like to be (one question at a time, skipping whatever you already know). Then recommend from the office\'s preferred list below, most wanted first, choosing those that fit their budget and location — you may attach them with send_listings without searching. If none of them fits, use search_listings instead; never push one that is clearly over their budget.',
         ...preferredCards.map((c, i) => {
           const pitch = pitchOf.get(c.ref.toUpperCase());
@@ -1210,13 +1270,13 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     ? `The client's name is ${fullName} — use their first name naturally, and do not ask for it again.`
     : firstReply
       ? [
-          'This is your FIRST reply to this client. Greet them in a few words and ask for their full name — that is the whole message, under 20 words: no properties, no prices, no other questions yet. Like a person would: "Hi Alaa! Sure, may I have your full name?"',
+          'This is your FIRST reply to this client. Answer what they asked in a sentence — if they asked about a project or the advert, attach that one project with send_listings and give its starting price — then ask for their full name, warmly, as a person would. Under 35 words, one question. No other properties, no list of questions. Like: "Hi! Phirosmani starts from $39,520, everything is on the link below. We also do a free 15-min call to go through the options. May I have your name?"',
           realFirstName
             ? `Their WhatsApp profile says "${realFirstName}". You may greet them with that, but it is not their confirmed full name: still ask for it.`
             : profileName
               ? `Their WhatsApp profile name ("${profileName}") is a handle, not a name — do not greet them with it.`
               : null,
-          'If they asked about a project or the advert, say in a few words that you will send its details right after ("Hi! Sure, I\'ll send you the Phirosmani details. Your full name first?"). Do not mention links, attachments or anything "below".',
+          'Mention the free call in a few words only if they came about a project or the advert; do not offer times yet.',
         ].filter(Boolean).join(' ')
       : 'If the client has just told you their name, record it with save_client_requirements (fullName) and continue straight away with what they came for — the details of the property or project from the advert, or the next useful question. If they did not give it, do not ask again; just help them.';
   trace.nameStep = fullName ? 'known' : firstReply ? 'ask' : 'continue';
@@ -1230,8 +1290,26 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     select: { body: true },
   });
 
+  // The free call: times that are really free for whoever takes calls, and
+  // any call this client already has. WhatsApp only — it is a WhatsApp call.
+  const callPhone = lead?.whatsapp ?? lead?.phone ?? (conversation.channel === 'WHATSAPP' ? conversation.externalId : null);
+  const existingCall = lead
+    ? await prisma.lead.findUnique({ where: { id: lead.id }, select: { nextContactAt: true, nextContactKind: true } })
+    : null;
+  const bookedCall = existingCall?.nextContactKind === 'CALL' && existingCall.nextContactAt && existingCall.nextContactAt.getTime() > Date.now()
+    ? existingCall.nextContactAt
+    : null;
+  const callTakerId = settings.calls.enabled && conversation.channel === 'WHATSAPP' && !firstReply ? await callTaker() : null;
+  const callSlots = callTakerId ? await freeCallSlots(callTakerId, { days: 3, perDay: 3 }) : [];
+  const callRule = bookedCall
+    ? `A free call is already booked with this client for ${describeCallTime(bookedCall, callPhone)}. Do not offer another. If they want to move it, offer times from the list below and call book_call with the new one; if they want to cancel, hand off.${callSlots.length ? `\nFree call times (Beirut time; give them as written):\n${callSlots.map((t) => `- ${t.toISOString()} = ${describeCallTime(t, callPhone)}`).join('\n')}` : ''}`
+    : callSlots.length
+      ? `Free call (15 minutes, a WhatsApp call, Monday–Friday 10:00–18:00 Beirut time). When you offer it, suggest two or three of these times in the client's words, e.g. "Tomorrow at 11:00 or 16:00, or Thursday at 14:00 (Beirut time)?" — mention their own time when it is given in brackets. Only these times:\n${callSlots.map((t) => `- ${t.toISOString()} = ${describeCallTime(t, callPhone)}`).join('\n')}`
+      : null;
+
   const context = [
     nameRule,
+    callRule,
     ad,
     preferred,
     teamSaid.length
@@ -1270,6 +1348,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   let toSend: string[] = [];
   let handoff = false;
   let readyReason = '';
+  let pendingCall: { at: Date; note: string } | null = null;
   let reply = '';
 
   // A greeting or a one-liner ("hi", "kifak", "thanks") does not need the
@@ -1283,7 +1362,8 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // stronger model nor the catalogue: an advert's opening line used to take
   // 17 s on the strong model, searching for listings that were then held back.
   const order = chatModelOrder(simple || firstReply ? 'economy' : settings.modelTier);
-  const tools = firstReply ? TOOLS.filter((t) => t.name === 'save_client_requirements' || t.name === 'save_property_offer') : TOOLS;
+  const FIRST_REPLY_TOOLS = new Set(['save_client_requirements', 'save_property_offer', 'send_listings', 'get_property_details']);
+  const tools = (firstReply ? TOOLS.filter((t) => FIRST_REPLY_TOOLS.has(t.name)) : TOOLS).filter((t) => t.name !== 'book_call' || callSlots.length > 0 || bookedCall);
   const sessions: ChatSession[] = [];
   let toolLog: string[] = [];
   let turns = 0;
@@ -1315,6 +1395,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     contents.length = opening;
     toSend = [];
     handoff = false;
+    pendingCall = null;
     reply = '';
     toolLog = [];
     turns = 0;
@@ -1429,6 +1510,19 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       } else if (call.name === 'update_conversation_summary') {
         const summary = typeof args.summary === 'string' ? args.summary.trim().slice(0, 1200) : '';
         if (summary) await prisma.conversation.update({ where: { id: conversationId }, data: { summary } });
+      } else if (call.name === 'book_call') {
+        // Checked now, booked only once the reply has gone: a reply held
+        // back must not leave a call the client was never told about.
+        const at = new Date(typeof args.at === 'string' ? args.at : '');
+        const offeredSlot = callSlots.find((t) => t.getTime() === at.getTime());
+        if (!offeredSlot) {
+          response = { ok: false, error: 'That time is not one of the free call times listed. Offer times from the list.' };
+          toolLog.push('call(refused)');
+        } else {
+          pendingCall = { at: offeredSlot, note: typeof args.note === 'string' ? args.note.trim().slice(0, 300) : '' };
+          response = { ok: true, booked: describeCallTime(offeredSlot, callPhone) };
+          toolLog.push(`call(${offeredSlot.toISOString()})`);
+        }
       } else if (call.name === 'flag_ready_client') {
         toolLog.push('ready');
         readyReason = typeof args.reason === 'string' ? args.reason.trim().slice(0, 300) : '';
@@ -1490,6 +1584,23 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   if (!reply) {
     trace.usd = spent().toFixed(4);
     return skip('The model returned no reply text.');
+  }
+
+  // Properties it typed out itself, and links it made up: the cards carry the
+  // real ones, so the typed copies go and the codes become cards.
+  {
+    const allowedUrls = [
+      office.mapsUrl,
+      // What the client or a colleague wrote — never an earlier made-up link of its own.
+      ...recent.filter((m) => m.origin !== 'AI').flatMap((m) => m.body.match(/https?:\/\/\S+/g) ?? []),
+    ].filter((u): u is string => Boolean(u));
+    const typed = removeTypedListings(reply, allowedUrls);
+    if (typed.text !== reply) {
+      const attach = typed.refs.filter((r) => offered.has(r));
+      toSend = [...new Set([...toSend, ...attach])].slice(0, settings.maxListings);
+      Object.assign(trace, { typedListingsRemoved: typed.refs.join(' ') || undefined, linksRemoved: typed.links || undefined });
+      reply = typed.text;
+    }
   }
 
   // A voice note can be in any language, so the reply was only held to "Latin
@@ -1573,17 +1684,44 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
 
   // One message: the reply, then the properties under it. The first one's
   // photo heads the message when the whole thing fits in a caption.
-  // The first reply is the greeting and the name question, nothing more —
-  // the advert's "send it straight away" must not win over that.
-  if (trace.nameStep === 'ask' && toSend.length) {
-    trace.heldBackListings = toSend.join(' ');
-    toSend = [];
+  // The first reply answers with the one project they asked about and asks
+  // their name — holding the project back until they answered read as a gate.
+  if (trace.nameStep === 'ask' && toSend.length > 1) {
+    trace.heldBackListings = toSend.slice(1).join(' ');
+    toSend = toSend.slice(0, 1);
   }
   const cards = await cardsByRef(toSend);
   reply = whatsappText(reply);
   const message = [reply, ...cards.map(cardCaption)].join('\n\n');
   const photo = cards.find((c) => c.image)?.image ?? undefined;
   await sendReply(conversationId, message, 'AI', message.length <= CAPTION_LIMIT ? photo : undefined);
+
+  // The client picked a time and has now been told: book it and tell whoever takes it.
+  if (pendingCall) {
+    if (!leadId) leadId = (await linkConversationToLead(conversationId, {}))?.id ?? null;
+    const { notifyTeam } = await import('./push.service.js');
+    const who = lead?.name || fullName || conversation.displayName || 'A client';
+    try {
+      if (!leadId) throw new Error('No client card to book it on');
+      const booked = await bookCall(leadId, pendingCall.at, { takerId: callTakerId, note: pendingCall.note, by: 'Assistant' });
+      trace.call = booked.at.toISOString();
+      await notifyTeam(
+        { title: `Free call booked: ${who}`, body: `${booked.label}${pendingCall.note ? ` — ${pendingCall.note}` : ''}`, url: `/admin/inbox?c=${conversationId}`, tag: `call-booked-${conversationId}`, kind: 'needs_you' },
+        { userId: booked.takerId }
+      );
+    } catch (err) {
+      // Taken in the seconds since it was offered, or no card: a person sorts it out.
+      trace.call = `failed: ${(err as Error).message}`;
+      logger.warn('Auto-reply: the call the client picked could not be booked', { conversationId, at: pendingCall.at.toISOString(), error: (err as Error).message });
+      await notifyTeam({
+        title: `Call not booked: ${who}`,
+        body: `They picked ${describeCallTime(pendingCall.at, callPhone)} but it could not be booked (${(err as Error).message}). Please confirm a time with them.`,
+        url: `/admin/inbox?c=${conversationId}`,
+        tag: `call-booked-${conversationId}`,
+        kind: 'needs_you',
+      });
+    }
+  }
 
   // Sending a property is the "Details sent" step of a deal — put it on the board.
   if (cards.length > 0) {

@@ -97,6 +97,7 @@ export async function upsertLeadFromWebsite(input: WebsiteEnquiry): Promise<void
         where: { id: leadId },
         data: {
           nextContactAt: new Date(),
+          nextContactKind: null, nextContactBy: null,
           nextContactNote: `Website ${input.kind}${about ? `: ${about}` : ''}`.slice(0, 300),
           snoozedAt: null, quietAt: null, holdAt: null, holdKind: null, holdNote: null,
         },

@@ -85,6 +85,7 @@ const settingsSchema = z.object({
     .default([]),
   guidance: z.string().trim().max(3000).default(''),
   closers: z.array(z.string().max(60)).max(10).optional(),
+  calls: z.object({ enabled: z.boolean(), takenBy: z.string().max(60).nullable() }).optional(),
   followUp: z
     .object({
       enabled: z.boolean().default(false),
@@ -122,6 +123,9 @@ router.put(
       preferred,
       followUp: data.followUp ?? before.followUp,
       closers: data.closers ? await validAssignees(data.closers) : before.closers,
+      calls: data.calls
+        ? { enabled: data.calls.enabled, takenBy: data.calls.takenBy ? (await validAssignees([data.calls.takenBy]))[0] ?? null : null }
+        : before.calls,
       switchedOnAt: switchedOn ? new Date().toISOString() : before.switchedOnAt,
     };
     await saveChatAiSettings(settings, authReq.user?.id);

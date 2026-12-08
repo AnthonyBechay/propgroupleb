@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Loader2, Phone, MessageCircle, CalendarCheck, MessageSquareWarning,
-  Sparkles, Snowflake, Zap, CheckCircle2, ArrowRight, Search, Moon,
+  Sparkles, Snowflake, Zap, CheckCircle2, ArrowRight, Search, Moon, PhoneCall,
 } from 'lucide-react'
+import { useTeam } from './Assignees'
+import { callTimeLabel } from './FreeCall'
 import Link from 'next/link'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import type { PipelineClient } from './types'
@@ -35,6 +37,8 @@ interface AgendaLead {
   lastContactAt?: string | null
   nextContactAt?: string | null
   nextContactNote?: string | null
+  nextContactKind?: string | null
+  nextContactBy?: string | null
 }
 
 interface AgendaOpportunity {
@@ -48,6 +52,8 @@ interface Agenda {
   upcomingViewings: AgendaOpportunity[]
   awaitingFeedback: AgendaOpportunity[]
   needsNewOptions: AgendaLead[]
+  /** Booked free calls, a week ahead (FreeCall.tsx). */
+  upcomingCalls?: AgendaLead[]
   dueFollowUps: AgendaLead[]
   freshLeads: AgendaLead[]
   goingCold: AgendaLead[]
@@ -90,6 +96,7 @@ export function TodayView({
   onShowBoard: () => void
 }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
+  const team = useTeam()
   const [agenda, setAgenda] = useState<Agenda | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -128,7 +135,11 @@ export function TodayView({
     .filter((c) => c.hold?.kind === 'CHECKING' && Date.now() - new Date(c.hold.at).getTime() > HOLD_STALE_MS)
     .sort((a, b) => new Date(a.hold!.at).getTime() - new Date(b.hold!.at).getTime())
 
+  // Every booked call shows here, chat client or not: it has a time to keep.
+  const calls = agenda.upcomingCalls ?? []
+
   const totalWork =
+    calls.length +
     staleChecks.length +
     freshLeads.length + viewingsToday.length + dueFollowUps.length +
     agenda.awaitingFeedback.length + viewingsSoon.length +
@@ -172,6 +183,23 @@ export function TodayView({
     <div className="space-y-3">
     {toAnswerBanner}
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+      <Section
+        title="Free calls"
+        hint="Booked 15-min WhatsApp calls, Beirut time"
+        icon={<PhoneCall className="h-4 w-4" />}
+        tone="sky"
+        count={calls.length}
+      >
+        {calls.map((l) => {
+          const taker = team.find((t) => t.id === l.nextContactBy)
+          return (
+            <Row key={l.id} lead={l} onOpen={onOpen}
+                 meta={`${l.nextContactAt ? callTimeLabel(l.nextContactAt) : ''}${taker ? ` · ${taker.name}` : ''}`}
+                 detail={l.nextContactNote?.replace(/^Free call \(15 min, WhatsApp call\)( — )?/, '') || null} />
+          )
+        })}
+      </Section>
+
       <Section
         title="You said you would check"
         hint="On hold as “checking for them” for 2+ days — get back to them, even to say not yet"

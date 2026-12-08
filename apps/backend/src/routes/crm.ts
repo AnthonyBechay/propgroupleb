@@ -14,6 +14,7 @@ import { reportLeadStage } from '../services/meta-conversions.service.js';
 import { normaliseCountry } from '../utils/market.js';
 import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 import { team, validAssignees } from '../services/assignment.service.js';
+import { bookCall, callTaker, cancelCall, describeCallTime, freeCallSlots, reassignCall } from '../services/call-booking.service.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CRM — the team's buyer/seller pipeline (replaces the follow-up spreadsheet).
@@ -458,6 +459,68 @@ router.post(
   })
 );
 
+// ── Free calls (services/call-booking.service.ts) ────────────────────────────
+// GET /calls/slots?takerId= — free 15-minute times for the next working days.
+router.get(
+  '/calls/slots',
+  authenticateToken,
+  requireCrm,
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = z.object({ takerId: z.string().max(60).optional(), leadId: z.string().max(60).optional() }).parse(req.query);
+    const takerId = (q.takerId && (await validAssignees([q.takerId]))[0]) || (await callTaker());
+    if (!takerId) { sendSuccess(res, { takerId: null, slots: [] }); return; }
+    const lead = q.leadId ? await prisma.lead.findUnique({ where: { id: q.leadId }, select: { whatsapp: true, phone: true } }) : null;
+    const slots = await freeCallSlots(takerId, { days: 5, all: true });
+    sendSuccess(res, {
+      takerId,
+      slots: slots.map((at) => ({ at: at.toISOString(), label: describeCallTime(at, lead?.whatsapp ?? lead?.phone) })),
+    });
+  })
+);
+
+// POST /:id/call — book or move a client's free call.
+router.post(
+  '/:id/call',
+  authenticateToken,
+  requireCrm,
+  asyncHandler(async (req: Request, res: Response) => {
+    const authReq = req as AuthenticatedRequest;
+    const data = z.object({ at: z.string().max(40), takerId: z.string().max(60).optional().nullable(), note: z.string().max(300).optional() }).parse(req.body);
+    const booked = await bookCall(req.params.id, new Date(data.at), {
+      takerId: data.takerId,
+      note: data.note,
+      by: [authReq.user?.firstName, authReq.user?.lastName].filter(Boolean).join(' ') || authReq.user?.email,
+    });
+    await logAdminAction('BOOK_CALL', 'lead', req.params.id, { at: data.at, takerId: booked.takerId }, authReq);
+    sendSuccess(res, { at: booked.at.toISOString(), takerId: booked.takerId, label: booked.label });
+  })
+);
+
+// PATCH /:id/call — give the call to someone else on the team.
+router.patch(
+  '/:id/call',
+  authenticateToken,
+  requireCrm,
+  asyncHandler(async (req: Request, res: Response) => {
+    const { takerId } = z.object({ takerId: z.string().max(60) }).parse(req.body);
+    await reassignCall(req.params.id, takerId);
+    await logAdminAction('REASSIGN_CALL', 'lead', req.params.id, { takerId }, req as AuthenticatedRequest);
+    sendSuccess(res, { takerId });
+  })
+);
+
+// DELETE /:id/call — cancel it.
+router.delete(
+  '/:id/call',
+  authenticateToken,
+  requireCrm,
+  asyncHandler(async (req: Request, res: Response) => {
+    await cancelCall(req.params.id);
+    await logAdminAction('CANCEL_CALL', 'lead', req.params.id, {}, req as AuthenticatedRequest);
+    sendSuccess(res, null);
+  })
+);
+
 router.get(
   '/stats',
   authenticateToken,
@@ -820,7 +883,17 @@ router.get(
     const newSince = new Date();
     newSince.setDate(newSince.getDate() - 3);
 
-    const [upcomingViewings, awaitingFeedbackOps, leadsWithOps, dueFollowUps, freshLeads, goingCold] = await Promise.all([
+    const [upcomingCalls, upcomingViewings, awaitingFeedbackOps, leadsWithOps, dueFollowUpsAll, freshLeads, goingCold] = await Promise.all([
+      // Booked free calls from 15 minutes ago (one under way) to a week ahead.
+      prisma.lead.findMany({
+        where: { nextContactKind: 'CALL', nextContactAt: { gte: new Date(Date.now() - 15 * 60 * 1000), lte: in7Days }, ...marketWhere },
+        orderBy: { nextContactAt: 'asc' },
+        take: 50,
+        select: {
+          id: true, name: true, phone: true, whatsapp: true, market: true, type: true,
+          nextContactAt: true, nextContactNote: true, nextContactKind: true, nextContactBy: true,
+        },
+      }),
       prisma.leadOpportunity.findMany({
         where: { stage: 'VIEWING_BOOKED', viewingAt: { lte: in7Days } },
         orderBy: { viewingAt: 'asc' },
@@ -850,7 +923,7 @@ router.get(
         take: 50,
         select: {
           id: true, name: true, phone: true, whatsapp: true, market: true, type: true,
-          nextContactAt: true, nextContactNote: true,
+          nextContactAt: true, nextContactNote: true, nextContactKind: true, nextContactBy: true,
         },
       }),
 
@@ -903,7 +976,9 @@ router.get(
       upcomingViewings: upcomingViewings.filter((o) => !q.market || o.lead.market === q.market),
       awaitingFeedback: awaitingFeedbackOps.filter((o) => !q.market || o.lead.market === q.market),
       needsNewOptions: needsOptions,
-      dueFollowUps,
+      upcomingCalls,
+      // A call under way or ahead is listed once, under calls.
+      dueFollowUps: dueFollowUpsAll.filter((l) => !upcomingCalls.some((c) => c.id === l.id)),
       freshLeads,
       goingCold,
     });
@@ -1395,7 +1470,7 @@ router.put(
   requireCrm,
   asyncHandler(async (req: Request, res: Response) => {
     const authReq = req as AuthenticatedRequest;
-    const existing = await prisma.lead.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    const existing = await prisma.lead.findUnique({ where: { id: req.params.id }, select: { id: true, nextContactAt: true } });
     if (!existing) { sendNotFound(res, 'Lead'); return; }
 
     const data = leadSchema.partial().parse(req.body);
@@ -1409,7 +1484,15 @@ router.put(
       patch.closedAt = ['WON', 'LOST'].includes(data.status) ? new Date() : null;
     }
     if (data.lastContactAt !== undefined) patch.lastContactAt = data.lastContactAt ? new Date(data.lastContactAt) : null;
-    if (data.nextContactAt !== undefined) patch.nextContactAt = data.nextContactAt ? new Date(data.nextContactAt) : null;
+    if (data.nextContactAt !== undefined) {
+      patch.nextContactAt = data.nextContactAt ? new Date(data.nextContactAt) : null;
+      // Moved or cleared by hand in the form: a reminder now, not a booked
+      // call — calls are moved with "Book a call", which checks the times.
+      if ((patch.nextContactAt?.getTime() ?? null) !== (existing.nextContactAt?.getTime() ?? null)) {
+        patch.nextContactKind = null;
+        patch.nextContactBy = null;
+      }
+    }
 
     // Derived sub-statuses are earned, not typed: "needs new options" means
     // everything we showed him is ruled out, which only his shortlist can say.
@@ -1484,6 +1567,9 @@ router.post(
             ? {
                 nextContactAt: data.nextContactAt ? new Date(data.nextContactAt) : null,
                 nextContactNote: data.nextContactAt ? data.nextContactNote || null : null,
+                // A plan written with the contact is a reminder; a booked call is made with "Book a call".
+                nextContactKind: null,
+                nextContactBy: null,
               }
             : {}),
           ...(data.subStatus !== undefined ? { subStatus: data.subStatus } : {}),

@@ -217,6 +217,10 @@ export interface Lead {
   contactIntervalDays: number
   nextContactAt: string | null
   nextContactNote: string | null
+  /** "CALL" = a booked free call (see FreeCall.tsx); null = a plain reminder. */
+  nextContactKind?: string | null
+  /** Who takes the call: a team member's id. */
+  nextContactBy?: string | null
   notes: string | null
   updatedAt?: string
   /** Set when the relationship reached WON/LOST. */

@@ -18,6 +18,7 @@ import { backfillCountryNames } from './utils/country-backfill.js';
 import { startInstagramTokenRefresh } from './services/instagram-token.service.js';
 import { startQuietSweep } from './services/auto-reply.service.js';
 import { startFollowUpSweep } from './services/follow-up.service.js';
+import { startCallSweep } from './services/call-booking.service.js';
 
 // Import routes
 import authRoutes from './routes/auth.js';
@@ -511,6 +512,7 @@ async function startServer() {
     startInstagramTokenRefresh();
     startQuietSweep();
     startFollowUpSweep();
+    startCallSweep();
 
     const server = app.listen(PORT, () => {
       logger.info('Server started', {

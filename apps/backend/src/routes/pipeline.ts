@@ -1,5 +1,6 @@
 import express, { type Request, type Response, type Router } from 'express';
 import { prisma } from '@propgroup/db';
+import { describeCallTime } from '../services/call-booking.service.js';
 import { authenticateToken, logAdminAction, requireCrm } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
 import { sendNotFound, sendSuccess } from '../utils/response.js';
@@ -91,7 +92,7 @@ async function loadPipeline(market: unknown) {
       select: {
         id: true, name: true, market: true, type: true, intents: true, isInvestor: true, source: true,
         adLabel: true, adId: true, askingFor: true, budgetMax: true, lastContactAt: true, createdAt: true,
-        nextContactAt: true, nextContactNote: true, snoozedAt: true, quietAt: true,
+        nextContactAt: true, nextContactNote: true, nextContactKind: true, nextContactBy: true, snoozedAt: true, quietAt: true,
         flaggedAt: true, flagNote: true, flaggedBy: true,
         holdAt: true, holdKind: true, holdNote: true, assignees: true,
         opportunities: { select: { stage: true } },
@@ -184,9 +185,10 @@ async function loadPipeline(market: unknown) {
 
       let bucket: Bucket;
       let reason: string | null = null;
+      const callLabel = l.nextContactKind === 'CALL' && pingAt ? `Free call ${describeCallTime(pingAt)}` : null;
       if (snoozed) {
         bucket = 'PING_LATER';
-        reason = l.nextContactNote;
+        reason = callLabel ?? l.nextContactNote;
       } else if (waitingSince) {
         // They wrote and nobody has answered.
         if (assistantAnswers && waited < WAITING_MS) bucket = 'ASSISTANT';
@@ -202,10 +204,10 @@ async function loadPipeline(market: unknown) {
         }
       } else if (pingAt && pingAt.getTime() > now) {
         bucket = 'PING_LATER';
-        reason = l.nextContactNote;
+        reason = callLabel ?? l.nextContactNote;
       } else if (pingAt) {
         bucket = 'TO_ANSWER';
-        reason = `Ping them${l.nextContactNote ? `: ${l.nextContactNote}` : ' — the date you set has come'}`;
+        reason = callLabel ? `${callLabel} — call them now` : `Ping them${l.nextContactNote ? `: ${l.nextContactNote}` : ' — the date you set has come'}`;
       } else if (l.holdAt) {
         // Someone is checking something for them, or parked them on purpose.
         bucket = 'ON_HOLD';
@@ -520,7 +522,7 @@ router.post(
         where: { id: lead.id },
         data: {
           holdAt: new Date(), holdKind: body.kind ?? 'CHECKING', holdNote: body.note || null,
-          quietAt: null, nextContactAt: null, nextContactNote: null,
+          quietAt: null, nextContactAt: null, nextContactNote: null, nextContactKind: null, nextContactBy: null,
         },
       });
     } else if (body.action === 'unhold') {
@@ -528,7 +530,7 @@ router.post(
     } else if (body.action === 'noise') {
       await prisma.lead.update({
         where: { id: lead.id },
-        data: { status: 'ARCHIVED', subStatus: 'NO_RESPONSE', nextContactAt: null, nextContactNote: null, ...offHold },
+        data: { status: 'ARCHIVED', subStatus: 'NO_RESPONSE', nextContactAt: null, nextContactNote: null, nextContactKind: null, nextContactBy: null, ...offHold },
       });
       // Out of the inbox too. Both come back by themselves the moment they write.
       await prisma.conversation.updateMany({ where: { leadId: lead.id, archivedAt: null }, data: { archivedAt: new Date() } });
@@ -537,7 +539,7 @@ router.post(
     } else if (body.action === 'not_interested') {
       await prisma.lead.update({
         where: { id: lead.id },
-        data: { status: 'LOST', nextContactAt: null, nextContactNote: null, closedAt: new Date(), ...offHold },
+        data: { status: 'LOST', nextContactAt: null, nextContactNote: null, nextContactKind: null, nextContactBy: null, closedAt: new Date(), ...offHold },
       });
       // "They said no to everything": their open deals end too. Left alone,
       // a client marked not interested stayed on the board as a Negotiating
@@ -552,6 +554,8 @@ router.post(
         where: { id: lead.id },
         data: {
           nextContactAt: new Date(Date.now() + days * DAY_MS),
+          // A snooze replaces a booked call: it is a reminder, not a call.
+          nextContactKind: null, nextContactBy: null,
           snoozedAt: new Date(),
           quietAt: null,
           ...offHold,

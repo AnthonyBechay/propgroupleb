@@ -209,7 +209,7 @@ async function handleYCloud(event: any): Promise<void> {
   if (type === 'whatsapp.message.updated') {
     const m = event.whatsappMessage;
     if (m?.status) {
-      await recordMessageStatus([m.wamid, m.id], m.status, m.errorMessage ?? m.errorCode ?? m.errors?.[0]?.title ?? null);
+      await recordMessageStatus([m.wamid, m.id, m.externalId], m.status, m.errorMessage ?? m.errorCode ?? m.errors?.[0]?.title ?? null);
     }
     return;
   }
