@@ -280,6 +280,8 @@ export interface Lead {
   holdAt?: string | null
   holdKind?: HoldKind | null
   holdNote?: string | null
+  /** Notes typed on their contact in the company's Google Contacts. Only on the full record. */
+  googleContact?: { note: string | null } | null
   /** Something is happening with them (see utils/client-activity.ts on the API). */
   active?: boolean
 }

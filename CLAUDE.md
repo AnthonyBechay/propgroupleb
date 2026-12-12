@@ -461,9 +461,13 @@ stores nothing of its own.
 "Sign in with Google" but on the same client. The refresh token is AES-GCM
 encrypted in SystemSetting with a key derived from `JWT_SECRET`, so rotating that
 secret means connecting again. Redirect: `BACKEND_URL/api/google/callback`.
-- *Contacts* (`google-contacts.service.ts`, every 15 min): clients → Google, one
-  way. Links live in `GoogleContactLink`, not on Lead, so a sync never moves
-  `Lead.updatedAt`. Never deletes, never edits a contact the team already had.
+- *Contacts* (`google-contacts.service.ts`, every 15 min): both ways, and `plan()`
+  is the whole rule. `GoogleContactLink.base` holds what each side said after the
+  last run; the side that differs was edited, and the CRM wins when both did.
+  Contact notes only come in (`GoogleContactLink.note`, shown on the client card).
+  Links are not on Lead, so a run with nothing new never moves `Lead.updatedAt`.
+  Never deletes on either side, never renames a contact the team already had,
+  never brings in a contact who is not a client.
 - *Calendar* (`google-calendar.service.ts`, on each booking and every 5 min): both
   ways; the CRM wins a conflict. Event ids are derived from the booking, and
   `decide()` is the whole rule. **Any new code that books, moves or cancels calls

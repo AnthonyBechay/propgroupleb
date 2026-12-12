@@ -1187,6 +1187,7 @@ router.get(
       where: { id: req.params.id },
       include: {
         contacts: { orderBy: { contactedAt: 'desc' } },
+        googleContact: { select: { note: true } },
         opportunities: { orderBy: { updatedAt: 'desc' } },
         properties: {
           orderBy: { createdAt: 'desc' },

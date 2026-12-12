@@ -1727,11 +1727,15 @@ model GoogleContactLink {
   leadId       String @id
   /// Google's id for the person: "people/c123".
   resourceName String
-  /// We created it, so we keep its name and number up to date. False = the
-  /// number was already in Google Contacts, and is left as the team typed it.
+  /// We created it, so its name follows the client's and back. False = the
+  /// number was already in Google Contacts, and keeps the name the team typed.
   owned        Boolean
   /// What we last sent, to notice a change in the CRM.
   hash         String
+  /// What each side said after the last sync, to tell which one was edited.
+  base         Json?
+  /// The contact's notes, written in Google and shown on the client card.
+  note         String?
   /// Somebody deleted it in Google: do not bring it back.
   removedAt    DateTime?
   syncedAt     DateTime  @default(now())

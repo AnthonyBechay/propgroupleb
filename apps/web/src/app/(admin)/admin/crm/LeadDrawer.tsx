@@ -713,6 +713,13 @@ export function LeadDrawer({
                   ))}
               </ol>
             )}
+            {l.googleContact?.note && (
+              <div className="border-t border-slate-100 pt-2.5">
+                <p className="text-xs font-semibold text-slate-500">From Google Contacts</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{l.googleContact.note}</p>
+                <p className="mt-1 text-xs text-slate-500">Change it on the contact, in Google or on the phone.</p>
+              </div>
+            )}
           </section>
 
           </>

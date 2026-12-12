@@ -101,7 +101,7 @@ export default function GoogleSettingsPage() {
           {data.connected && (
             <div className="grid gap-3 sm:grid-cols-2">
               <SyncCard icon={Contact} title="Contacts" every="Every 15 minutes" last={data.contacts.last} extra={`${data.contacts.linked} ${data.contacts.linked === 1 ? 'client' : 'clients'} in Google Contacts`}
-                text="New clients are added under the label “PropGroup clients”. Contacts you already had are left as they are, and nothing is deleted." />
+                text="New clients are added under the label “PropGroup clients”. Change a name, email, number or note on the contact and the client card follows; if both changed, the CRM wins. Contacts you already had keep their name, and nothing is deleted." />
               <SyncCard icon={Calendar} title="Calendar" every="On every booking, and every 5 minutes" last={data.calendar.last}
                 text="Move or delete one of these events in Google Calendar and the booking follows. Other events on the calendar block that time for calls." />
             </div>
