@@ -18,6 +18,8 @@ import { backfillCountryNames } from './utils/country-backfill.js';
 import { startInstagramTokenRefresh } from './services/instagram-token.service.js';
 import { startQuietSweep } from './services/auto-reply.service.js';
 import { startFollowUpSweep } from './services/follow-up.service.js';
+import { startContactsSync } from './services/google-contacts.service.js';
+import { startCalendarSync } from './services/google-calendar.service.js';
 import { startCallSweep } from './services/call-booking.service.js';
 
 // Import routes
@@ -51,6 +53,8 @@ import inboxRoutes from './routes/inbox.js';
 import adsRoutes from './routes/ads.js';
 import aiUsageRoutes from './routes/ai-usage.js';
 import aiSettingsRoutes from './routes/ai-settings.js';
+import calendarRoutes from './routes/calendar.js';
+import googleRoutes from './routes/google.js';
 import pipelineRoutes from './routes/pipeline.js';
 import financeRoutes from './routes/finance.js';
 import faqRoutes from './routes/faq.js';
@@ -158,7 +162,8 @@ app.use(
         if (missPaths.size < 500 || missPaths.has(path)) missPaths.set(path, (missPaths.get(path) ?? 0) + 1);
         return null;
       }
-      const line = `${tokens.method(req, res)} ${tokens.url(req, res)}`;
+      // Google's sign-in code travels in this address; it has no place in a log.
+      const line = `${tokens.method(req, res)} ${url.startsWith('/api/google/callback') ? '/api/google/callback' : tokens.url(req, res)}`;
       const meta = { status, ms, ...(status >= 400 ? { ip: req.ip } : {}) };
       if (status >= 500) logger.error(line, undefined, meta);
       else if (status >= 400 || ms >= SLOW_MS) logger.warn(ms >= SLOW_MS && status < 400 ? `${line} (slow)` : line, meta);
@@ -421,6 +426,8 @@ app.use('/api/crm/ads', adsRoutes);
 app.use('/api/crm/ai-usage', aiUsageRoutes);
 app.use('/api/crm/ai-settings', aiSettingsRoutes);
 app.use('/api/crm/pipeline', pipelineRoutes);
+app.use('/api/crm/calendar', calendarRoutes);
+app.use('/api/google', googleRoutes);
 app.use('/api/finance', financeRoutes);
 app.use('/api/faq', faqRoutes);
 app.use('/api/push', pushRoutes);
@@ -513,6 +520,9 @@ async function startServer() {
     startQuietSweep();
     startFollowUpSweep();
     startCallSweep();
+    // The company Google account, once someone connects it in Settings.
+    startContactsSync();
+    startCalendarSync();
 
     const server = app.listen(PORT, () => {
       logger.info('Server started', {

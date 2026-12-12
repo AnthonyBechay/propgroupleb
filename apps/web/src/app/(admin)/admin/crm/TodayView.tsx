@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Loader2, Phone, MessageCircle, CalendarCheck, MessageSquareWarning,
-  Sparkles, Snowflake, Zap, CheckCircle2, ArrowRight, Search, Moon, PhoneCall,
+  Sparkles, Snowflake, Zap, CheckCircle2, ArrowRight, Search, Moon, PhoneCall, FileText,
 } from 'lucide-react'
 import { useTeam } from './Assignees'
 import { callTimeLabel } from './FreeCall'
@@ -79,7 +79,7 @@ export function TodayView({
   onHold = [],
   quietCount = 0,
 }: {
-  /** The board's On hold column. Today lists the ones left there for days. */
+  /** The board's On hold column. Today lists what is to be sent, and checks left for days. */
   onHold?: PipelineClient[]
   /** Clients under Gone quiet — no column on the board any more. */
   quietCount?: number
@@ -135,12 +135,18 @@ export function TodayView({
     .filter((c) => c.hold?.kind === 'CHECKING' && Date.now() - new Date(c.hold.at).getTime() > HOLD_STALE_MS)
     .sort((a, b) => new Date(a.hold!.at).getTime() - new Date(b.hold!.at).getTime())
 
+  // Something to send is a job from the moment it is written down, not after
+  // two days: oldest first, with what is needed and whose it is.
+  const toSend = onHold
+    .filter((c) => c.hold?.kind === 'SENDING')
+    .sort((a, b) => new Date(a.hold!.at).getTime() - new Date(b.hold!.at).getTime())
+
   // Every booked call shows here, chat client or not: it has a time to keep.
   const calls = agenda.upcomingCalls ?? []
 
   const totalWork =
     calls.length +
-    staleChecks.length +
+    toSend.length + staleChecks.length +
     freshLeads.length + viewingsToday.length + dueFollowUps.length +
     agenda.awaitingFeedback.length + viewingsSoon.length +
     agenda.needsNewOptions.length + goingCold.length
@@ -198,6 +204,20 @@ export function TodayView({
                  detail={l.nextContactNote?.replace(/^Free call \(15 min, WhatsApp call\)( — )?/, '') || null} />
           )
         })}
+      </Section>
+
+      <Section
+        title="To send"
+        hint="Documents or details a client is waiting for. Once sent: Move → Sent"
+        icon={<FileText className="h-4 w-4" />}
+        tone="violet"
+        count={toSend.length}
+      >
+        {toSend.map((c) => (
+          <Row key={c.id} lead={{ id: c.id, name: c.name, phone: null, market: c.market }} onOpen={onOpen}
+               meta={[`since ${dayLabel(c.hold!.at)}`, ...(c.assignees ?? []).map((id) => team.find((t) => t.id === id)?.name)].filter(Boolean).join(' · ')}
+               detail={c.hold!.note} />
+        ))}
       </Section>
 
       <Section

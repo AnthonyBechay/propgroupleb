@@ -14,6 +14,7 @@ import { reportLeadStage } from '../services/meta-conversions.service.js';
 import { normaliseCountry } from '../utils/market.js';
 import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 import { team, validAssignees } from '../services/assignment.service.js';
+import { calendarChanged } from '../services/google-calendar.service.js';
 import { bookCall, callTaker, cancelCall, describeCallTime, freeCallSlots, reassignCall } from '../services/call-booking.service.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -466,11 +467,11 @@ router.get(
   authenticateToken,
   requireCrm,
   asyncHandler(async (req: Request, res: Response) => {
-    const q = z.object({ takerId: z.string().max(60).optional(), leadId: z.string().max(60).optional() }).parse(req.query);
+    const q = z.object({ takerId: z.string().max(60).optional(), leadId: z.string().max(60).optional(), from: z.coerce.date().optional() }).parse(req.query);
     const takerId = (q.takerId && (await validAssignees([q.takerId]))[0]) || (await callTaker());
     if (!takerId) { sendSuccess(res, { takerId: null, slots: [] }); return; }
     const lead = q.leadId ? await prisma.lead.findUnique({ where: { id: q.leadId }, select: { whatsapp: true, phone: true } }) : null;
-    const slots = await freeCallSlots(takerId, { days: 5, all: true });
+    const slots = await freeCallSlots(takerId, { days: 5, all: true, from: q.from });
     sendSuccess(res, {
       takerId,
       slots: slots.map((at) => ({ at: at.toISOString(), label: describeCallTime(at, lead?.whatsapp ?? lead?.phone) })),
@@ -2055,6 +2056,7 @@ router.post(
     });
 
     await syncLeadStatus(lead.id);
+    if (opportunity.viewingAt) calendarChanged();
     const [named] = await hydrateOpportunities([opportunity]);
     await logAdminAction('CREATE_OPPORTUNITY', 'lead', lead.id, {
       opportunityId: opportunity.id, title: named?.subject?.title ?? null, stage: opportunity.stage,
@@ -2069,6 +2071,9 @@ router.post(
 const opportunityUpdateSchema = z.object({
   stage: z.enum(STAGES).optional(),
   viewingAt: z.string().optional().nullable(),
+  // What happens next, and by when. Empty = done, or nothing planned.
+  nextStep: z.string().trim().max(200).optional().nullable(),
+  nextStepAt: z.string().datetime().optional().nullable(),
   rejectionReason: z.enum(REJECTION_REASONS).optional().nullable(),
   feedback: z.string().max(2000).optional().nullable(),
   // Recorded when the deal closes.
@@ -2144,6 +2149,8 @@ router.patch(
     const patch: Record<string, any> = {};
     if (data.stage) patch.stage = data.stage;
     if (data.viewingAt !== undefined) patch.viewingAt = data.viewingAt ? new Date(data.viewingAt) : null;
+    if (data.nextStep !== undefined) patch.nextStep = data.nextStep || null;
+    if (data.nextStepAt !== undefined) patch.nextStepAt = data.nextStepAt ? new Date(data.nextStepAt) : null;
     if (data.rejectionReason !== undefined) patch.rejectionReason = data.rejectionReason;
     if (data.feedback !== undefined) patch.feedback = data.feedback;
     // Stamp when the viewing actually happened, so "awaiting feedback" is real.
@@ -2192,11 +2199,16 @@ router.patch(
     // Which deal, from where to where — so the client's history reads as moves,
     // not as "updated".
     const [named] = await hydrateOpportunities([opportunity]);
-    await logAdminAction('UPDATE_OPPORTUNITY', 'lead', existing.leadId, {
+    // A next step on its own is not a move.
+    const onlyNextStep = Object.keys(data).every((k) => k === 'nextStep' || k === 'nextStepAt');
+    await logAdminAction(onlyNextStep ? 'DEAL_NEXT_STEP' : 'UPDATE_OPPORTUNITY', 'lead', existing.leadId, {
       opportunityId: opportunity.id, title: named?.subject?.title ?? null,
-      from: existing.stage, stage: opportunity.stage,
+      ...(onlyNextStep
+        ? { nextStep: opportunity.nextStep, done: opportunity.nextStep ? null : existing.nextStep }
+        : { from: existing.stage, stage: opportunity.stage }),
       ...(data.viewingAt ? { viewingAt: data.viewingAt } : {}),
     }, authReq);
+    if (data.stage || data.viewingAt !== undefined) calendarChanged();
 
     // Return the refreshed lead so the UI can re-render everything at once.
     const lead = await prisma.lead.findUnique({
@@ -2227,6 +2239,7 @@ router.delete(
 
     const [named] = await hydrateOpportunities([existing]);
     await prisma.leadOpportunity.delete({ where: { id: req.params.oid } });
+    calendarChanged();
     await syncLeadStatus(existing.leadId);
     await logAdminAction('DELETE_OPPORTUNITY', 'lead', existing.leadId, { title: named?.subject?.title ?? null, stage: existing.stage }, authReq);
     sendSuccess(res, { id: req.params.oid }, 'Removed from shortlist');

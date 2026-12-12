@@ -437,6 +437,8 @@ export function LeadDrawer({
             ) : (
               <ClientMoveButton
                 lead={l}
+                team={team}
+                onAssigned={() => { void load(); onChanged() }}
                 buttonClassName="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-100"
                 onMoved={() => { void load(); onChanged() }}
               />

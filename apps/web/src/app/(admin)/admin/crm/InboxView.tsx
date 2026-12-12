@@ -16,7 +16,7 @@ import { ListingPicker } from './ListingPicker'
 import { ClientMoveButton } from './ClientMove'
 import { AssigneePicker, useTeam } from './Assignees'
 import { CallPill } from './FreeCall'
-import type { LeadType } from './types'
+import { holdLabel, type HoldKind, type LeadType } from './types'
 import { PushToggle, registerInboxWorker } from './PushToggle'
 import { reportProblem, watchForProblems } from '@/lib/utils/client-problems'
 import { isIosHomeScreenApp } from '@/lib/utils/ios-app'
@@ -38,7 +38,7 @@ interface ThreadLead {
   intents?: LeadType[] | null
   flaggedAt?: string | null
   holdAt?: string | null
-  holdKind?: 'CHECKING' | 'PARKED' | null
+  holdKind?: HoldKind | null
   holdNote?: string | null
   flagNote?: string | null
   /** Only on the open chat: who looks after them, and a booked free call. */
@@ -513,6 +513,14 @@ export function InboxView({
       call(`/${id}/read`, { method: 'POST' }).catch(() => {})
     }
   }, [call, take, closeThread, signedOut])
+
+  // Shown at once in both places that name them (the header and the Move menu),
+  // then read back.
+  const assigned = (id: string, next: string[]) => {
+    setDetail((d) => (d?.id === id && d.lead ? { ...d, lead: { ...d.lead, assignees: next } } : d))
+    void loadDetail(id)
+    onChanged()
+  }
 
   useEffect(() => {
     loadThreads()
@@ -1073,7 +1081,7 @@ export function InboxView({
                       value={detail.lead.assignees ?? []}
                       team={team}
                       size={22}
-                      onChanged={() => { onChanged() }}
+                      onChanged={(next) => { assigned(detail.id, next) }}
                     />
                   )}
                   {detail.lead && <CallPill lead={detail.lead} team={team} onClick={() => onOpenLead(detail.lead!.id)} />}
@@ -1085,8 +1093,8 @@ export function InboxView({
                   <p className="text-xs font-semibold text-red-700 truncate">Flagged{detail.lead.flagNote ? `: ${detail.lead.flagNote}` : ''}</p>
                 )}
                 {detail.lead?.holdAt && (
-                  <p className="text-xs font-medium text-violet-700 truncate">
-                    {detail.lead.holdKind === 'PARKED' ? 'Parked' : 'Checking for them'}{detail.lead.holdNote ? `: ${detail.lead.holdNote}` : ''}
+                  <p className="text-xs font-medium text-violet-700 truncate" title={detail.lead.holdNote ?? undefined}>
+                    {holdLabel(detail.lead.holdKind, detail.lead.holdNote)}
                   </p>
                 )}
                 {detail.adId && (
@@ -1134,6 +1142,8 @@ export function InboxView({
                 <div className="shrink-0">
                   <ClientMoveButton
                     lead={detail.lead}
+                    team={team}
+                    onAssigned={(next) => assigned(detail.id, next)}
                     buttonClassName="min-h-11 px-3 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
                     onMoved={(to) => {
                       // Noise also archives the chat: it leaves the inbox like Archive does.

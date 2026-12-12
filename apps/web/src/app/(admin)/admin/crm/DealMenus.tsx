@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Calendar, Handshake, Check, X, ChevronDown, Clock, VolumeX, Moon, Flag, Search, PauseCircle, PlayCircle,
+  Calendar, Handshake, Check, X, ChevronDown, Clock, VolumeX, Moon, Flag, Search, PauseCircle, PlayCircle, FileText,
 } from 'lucide-react'
-import { type Deal, type OpportunityStage, BOARD_DEAL_COLUMNS, dealColumnOf, stageLabel } from './types'
+import { AssignList, type TeamMember } from './Assignees'
+import { type Deal, type HoldKind, type OpportunityStage, BOARD_DEAL_COLUMNS, dealColumnOf, stageLabel } from './types'
 import type { StartStage } from './BookViewingModal'
 
 /**
  * The menus on deal and client cards, shared by the deals board, the client
- * card and the chat header (via ClientMove). They lived inside DealBoard.tsx.
+ * card and the chat header (via ClientMove). They used to live inside the board.
  */
 
 /**
@@ -18,7 +19,7 @@ import type { StartStage } from './BookViewingModal'
  * the property), snoozed for some days, or off the board as noise / not interested.
  */
 export type ClientMove = StartStage | 'NOISE' | 'QUIET' | 'LOST' | 'FLAG' | 'UNFLAG' | `PING:${number}`
-  | 'HOLD:CHECKING' | 'HOLD:PARKED' | 'UNHOLD'
+  | `HOLD:${HoldKind}` | 'UNHOLD'
 
 /**
  * The shell every card menu shares. It floats over the page (position: fixed)
@@ -65,11 +66,13 @@ export function MenuShell({
     document.addEventListener('mousedown', outside)
     if (at === 'sheet') return () => document.removeEventListener('mousedown', outside)
     // The floating menu is placed once; if the page moves, it would point at nothing.
-    window.addEventListener('scroll', close, true)
+    // Scrolling inside the menu itself (a short screen) is not the page moving.
+    const scrolled = (e: Event) => { if (!pop.current?.contains(e.target as Node)) close() }
+    window.addEventListener('scroll', scrolled, true)
     window.addEventListener('resize', close)
     return () => {
       document.removeEventListener('mousedown', outside)
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('scroll', scrolled, true)
       window.removeEventListener('resize', close)
     }
   }, [open, at])
@@ -93,7 +96,7 @@ export function MenuShell({
             style={at !== 'sheet' && at ? at : undefined}
             className={at === 'sheet'
               ? 'fixed inset-x-0 bottom-0 z-[90] max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-white p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl'
-              : 'fixed z-[90] w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg'}
+              : 'fixed z-[90] w-64 max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg'}
           >
             {children(close)}
           </div>
@@ -142,10 +145,12 @@ function FlagItem({ flagged, onPick }: { flagged: boolean; onPick: (to: 'FLAG' |
  * eleven entries that put "Met / discussed" next to "In 2 weeks".
  */
 export function MoveMenu({
-  meeting, supplyOnly, onPick, buttonClassName, flagged = false, held = false,
+  meeting, supplyOnly, onPick, buttonClassName, flagged = false, held = null, assign,
 }: {
-  /** Whether the client is on hold now — offers taking them off it. */
-  held?: boolean
+  /** What the client is on hold for now, if anything — offers taking them off it. */
+  held?: HoldKind | null
+  /** Who looks after them, changed from the top of the menu. */
+  assign?: { leadId: string; value: string[]; team: TeamMember[]; onChanged?: (next: string[]) => void }
   /** Abroad the next step is a meeting at the office; in Lebanon, a viewing. */
   meeting: boolean
   supplyOnly: boolean
@@ -155,11 +160,17 @@ export function MoveMenu({
   buttonClassName?: string
 }) {
   return (
-    <MenuShell label="Move" height={supplyOnly ? 430 : 600} buttonClassName={buttonClassName}>
+    <MenuShell label="Move" height={(supplyOnly ? 490 : 660) + (assign ? 28 + Math.ceil(assign.team.length / 2) * 40 : 0)} buttonClassName={buttonClassName}>
       {(close) => {
         const pick = (to: ClientMove) => { close(); onPick(to) }
         return (
           <>
+            {assign && (
+              <>
+                <p className={MENU_GROUP}>Assigned to</p>
+                <AssignList {...assign} />
+              </>
+            )}
             {!supplyOnly && (
               <>
                 <p className={MENU_GROUP}>Next step</p>
@@ -169,7 +180,12 @@ export function MoveMenu({
               </>
             )}
             <p className={MENU_GROUP}>Not now</p>
-            {held ? (
+            {held === 'SENDING' ? (
+              <MenuItem icon={<Check className="h-4 w-4 text-emerald-600" />} title="Sent — done" hint="They have it. Back to wherever the chat puts them" onClick={() => pick('UNHOLD')} />
+            ) : (
+              <MenuItem icon={<FileText className="h-4 w-4 text-violet-600" />} title="Send them something" hint="Documents, plans, prices — write what is needed" onClick={() => pick('HOLD:SENDING')} />
+            )}
+            {held === 'SENDING' ? null : held ? (
               <MenuItem icon={<PlayCircle className="h-4 w-4 text-violet-600" />} title="Take off hold" hint="Back to wherever the chat puts them" onClick={() => pick('UNHOLD')} />
             ) : (
               <>

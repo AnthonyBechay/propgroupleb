@@ -3,6 +3,7 @@ import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { getChatAiSettings } from './ai-settings.service.js';
 import { team, validAssignees } from './assignment.service.js';
+import { calendarChanged, otherEvents, VIEWING_MIN } from './google-calendar.service.js';
 
 /**
  * The free call: 15 minutes on a WhatsApp call, Monday to Friday, 10:00–18:00
@@ -11,7 +12,8 @@ import { team, validAssignees } from './assignment.service.js';
  *
  * A booked call is the client's next contact, marked CALL, with the person
  * taking it — so it shows in Today and on every card with no second calendar.
- * One person cannot be booked twice for the same 15 minutes.
+ * One person cannot be booked twice for the same 15 minutes, nor on top of a
+ * viewing of theirs or anything on the company's Google Calendar.
  */
 
 export const CALL_MINUTES = 15;
@@ -128,17 +130,39 @@ async function bookedWith(takerId: string, from: Date, to: Date, exceptLeadId?: 
   });
 }
 
+/** Time that is not free for another reason: their viewings, and the company calendar. */
+async function busyTimes(takerId: string, from: Date, to: Date, exceptLeadId?: string): Promise<Array<[number, number]>> {
+  const [viewings, events] = await Promise.all([
+    prisma.leadOpportunity.findMany({
+      where: {
+        stage: 'VIEWING_BOOKED',
+        viewingAt: { gt: new Date(from.getTime() - VIEWING_MIN * MINUTE), lt: to },
+        lead: { assignees: { has: takerId }, ...(exceptLeadId ? { id: { not: exceptLeadId } } : {}) },
+      },
+      select: { viewingAt: true },
+    }),
+    otherEvents(from, to),
+  ]);
+  return [
+    ...viewings.map((v): [number, number] => [v.viewingAt!.getTime(), v.viewingAt!.getTime() + VIEWING_MIN * MINUTE]),
+    ...events.filter((e) => e.busy).map((e): [number, number] => [e.start.getTime(), e.end.getTime()]),
+  ];
+}
+const overlaps = (busy: Array<[number, number]>, start: number) =>
+  busy.some(([a, b]) => start < b && start + CALL_MINUTES * MINUTE > a);
+
 /**
  * Free slots, earliest first: the next `days` working days, at most `perDay`
  * a day, spread out (morning, midday, afternoon) so a client has a real choice.
  */
-export async function freeCallSlots(takerId: string, opts: { days?: number; perDay?: number; all?: boolean } = {}): Promise<Date[]> {
+export async function freeCallSlots(takerId: string, opts: { days?: number; perDay?: number; all?: boolean; from?: Date } = {}): Promise<Date[]> {
   const days = opts.days ?? 3;
   const perDay = opts.perDay ?? 3;
   const earliest = Date.now() + LEAD_TIME_MS;
   const result: Date[] = [];
-  let cursor = new Date();
+  let cursor = opts.from && opts.from.getTime() > Date.now() ? opts.from : new Date();
   let found = 0;
+  const busy = await busyTimes(takerId, cursor, new Date(cursor.getTime() + 15 * 24 * 60 * MINUTE));
   for (let i = 0; i < 14 && found < days; i++, cursor = new Date(cursor.getTime() + 24 * 60 * MINUTE)) {
     const d = beirutDay(cursor);
     if (d.weekday < 1 || d.weekday > 5) continue;
@@ -149,7 +173,7 @@ export async function freeCallSlots(takerId: string, opts: { days?: number; perD
     const slots: Date[] = [];
     for (let t = open.getTime(); t + CALL_MINUTES * MINUTE <= close.getTime(); t += CALL_MINUTES * MINUTE) {
       if (t < earliest) continue;
-      if (taken.some((b) => Math.abs(b - t) < CALL_MINUTES * MINUTE)) continue;
+      if (taken.some((b) => Math.abs(b - t) < CALL_MINUTES * MINUTE) || overlaps(busy, t)) continue;
       slots.push(new Date(t));
     }
     if (!slots.length) continue;
@@ -182,6 +206,8 @@ export async function bookCall(
   if (!takerId) throw new AppError('Nobody on the team can take calls yet', 409);
   const clash = await bookedWith(takerId, at, new Date(at.getTime() + CALL_MINUTES * MINUTE), leadId);
   if (clash.length) throw new AppError('That time is already booked with someone else', 409);
+  const callEnd = new Date(at.getTime() + CALL_MINUTES * MINUTE);
+  if (overlaps(await busyTimes(takerId, at, callEnd, leadId), at.getTime())) throw new AppError('Something else is in the calendar at that time', 409);
 
   const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { id: true, name: true, whatsapp: true, phone: true, assignees: true } });
   if (!lead) throw new AppError('Client not found', 404);
@@ -212,6 +238,7 @@ export async function bookCall(
       },
     }),
   ]);
+  calendarChanged();
   logger.info('Free call booked', { leadId, at: at.toISOString(), takerId, by: opts.by ?? 'team' });
   return { at, takerId, takerName, label };
 }
@@ -222,6 +249,7 @@ export async function cancelCall(leadId: string): Promise<void> {
     where: { id: leadId, nextContactKind: 'CALL' },
     data: { nextContactAt: null, nextContactNote: null, nextContactKind: null, nextContactBy: null },
   });
+  calendarChanged();
 }
 
 /** Hand a booked call to someone else. Refused if they are already busy then. */
@@ -238,6 +266,7 @@ export async function reassignCall(leadId: string, takerId: string): Promise<voi
     where: { id: leadId },
     data: { nextContactBy: id, assignees: Array.from(new Set([...lead.assignees, id])) },
   });
+  calendarChanged();
 }
 
 /**

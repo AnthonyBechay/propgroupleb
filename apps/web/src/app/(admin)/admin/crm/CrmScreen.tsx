@@ -2,48 +2,31 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  UserSearch, Plus, Search, Loader2, X, LayoutGrid, Download, Upload,
-  DollarSign, Sun, BarChart3, MessageCircle,
+  UserSearch, Plus, Search, Loader2, X, Download, Upload,
 } from 'lucide-react'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { useAuth } from '@/contexts/AuthContext'
 import { canSeeMoney as canSeeMoneyFor } from '@/lib/permissions'
 import { LeadDrawer } from './LeadDrawer'
 import { LeadFormModal } from './LeadFormModal'
-import { DealBoard } from './DealBoard'
+import { ClientPicker } from './ClientPicker'
+import { DealTracker, type DealPatch } from './DealTracker'
 import { ImportModal } from './ImportModal'
 import { BookViewingModal, type StartStage } from './BookViewingModal'
 import { TodayView } from './TodayView'
 import { ClientDirectory } from './ClientDirectory'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
-import { flagClient, isPlainMove, preparePlainMove } from './ClientMove'
+import { flagClient, preparePlainMove } from './ClientMove'
 import {
   type Lead, type LeadMarket, type LeadType,
   type Deal, type OpportunityStage, type PipelineClient, type CommissionRates,
-  TYPE_LABELS, MARKET_META, BOARD_DEAL_COLUMNS, stageLabel,
+  MARKET_META, BOARD_DEAL_COLUMNS, stageLabel,
 } from './types'
 
 /** Something did not save: said in a toast, not a blocking alert(). */
 const failed = (title: string, description = 'Nothing was changed. Try again.') =>
   toast({ title, description, variant: 'destructive' })
-
-interface ChannelRow {
-  source: string
-  leads: number
-  won: number
-  commissionUsd: number
-  conversionPct: number
-  commissionPerLead: number
-}
-
-interface Earnings {
-  totalCommissionUsd: number
-  buyerSide: { count: number; commissionUsd: number }
-  sellerSide: { count: number; commissionUsd: number }
-  bySource: ChannelRow[]
-}
 
 interface Stats {
   openLeads: number
@@ -66,7 +49,7 @@ type View = 'today' | 'board' | 'list'
 export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients'; initialView?: 'today' | 'board' }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
   const [leads, setLeads] = useState<Lead[]>([])
-  // The pipeline is a list of deals, not of people — see DealBoard.
+  // The pipeline is a list of deals, not of people — see DealTracker.
   const [deals, setDeals] = useState<Deal[]>([])
   // People at the front of the board, before any viewing or meeting.
   const [pipeline, setPipeline] = useState<PipelineClient[]>([])
@@ -100,8 +83,6 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     // Old links (the Dashboard's client numbers) still say ?view=today.
     if (mode === 'pipeline' && q.get('view') === 'today') router.replace('/admin/crm/today')
   }, [mode])
-  // Conversations with something unread, for the badge on the Inbox tab.
-  const [unreadChats, setUnreadChats] = useState(0)
   // Arriving with a client: ?lead=<id> opens their record; ?focus=<id> (the
   // Inbox's "Pipeline" button) shows where they stand on the board.
   const [focusLeadId, setFocusLeadId] = useState<string | null>(null)
@@ -112,19 +93,8 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     const focus = q.get('focus')
     if (focus) setFocusLeadId(focus)
   }, [])
-  useEffect(() => {
-    const check = () =>
-      fetch(`${apiUrl}/api/crm/inbox/unread/count`, { credentials: 'include', cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((json) => setUnreadChats(json?.data?.count ?? 0))
-        .catch(() => {})
-    check()
-    const timer = setInterval(check, 30_000)
-    return () => clearInterval(timer)
-  }, [apiUrl])
   // leadId -> number of matches nobody has shortlisted yet (computed server-side)
   const [untapped, setUntapped] = useState<Record<string, number>>({})
-  const [earnings, setEarnings] = useState<Earnings | null>(null)
   const { user } = useAuth()
   // A CRM_MANAGER gets 403 from /earnings by design — don't even ask.
   const canSeeMoney = canSeeMoneyFor(user?.role)
@@ -139,7 +109,6 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
   const [pickingClient, setPickingClient] = useState(false)
   // Carries the name typed in the picker straight into the new-client form.
   const [prefillName, setPrefillName] = useState('')
-  const [showChannels, setShowChannels] = useState(false)
   // The office's own commission terms (Settings → Commission), so the board's
   // estimates follow them instead of a copy built into the page.
   const [rates, setRates] = useState<CommissionRates | null>(null)
@@ -184,13 +153,10 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       if (market !== 'all') p.set('market', market)
       if (search.trim()) p.set('search', search.trim())
 
-      const [listRes, statsRes, untappedRes, earnRes, dealsRes, pipelineRes] = await Promise.all([
+      const [listRes, statsRes, untappedRes, dealsRes, pipelineRes] = await Promise.all([
         fetch(`${apiUrl}/api/crm?${p}`, { credentials: 'include', cache: 'no-store' }),
         fetch(`${apiUrl}/api/crm/stats`, { credentials: 'include', cache: 'no-store' }),
         fetch(`${apiUrl}/api/crm/untapped`, { credentials: 'include', cache: 'no-store' }),
-        canSeeMoney
-          ? fetch(`${apiUrl}/api/crm/earnings?months=12`, { credentials: 'include', cache: 'no-store' })
-          : Promise.resolve(null),
         // Every market, narrowed below: the market buttons count what is on
         // the board in each one, so the board needs all of it.
         fetch(`${apiUrl}/api/crm/deals?${boardQuery()}`, { credentials: 'include', cache: 'no-store' }),
@@ -219,14 +185,13 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       }
       if (statsRes.ok) setStats((await statsRes.json()).data ?? null)
       if (untappedRes.ok) setUntapped((await untappedRes.json()).data?.counts ?? {})
-      if (earnRes?.ok) setEarnings((await earnRes.json()).data ?? null)
       if (dealsRes.ok) setDeals((await dealsRes.json()).data ?? [])
       if (pipelineRes.ok) setPipeline((await pipelineRes.json()).data ?? [])
     } finally {
       loadedOnce.current = true
       setLoading(false)
     }
-  }, [apiUrl, market, search, canSeeMoney, boardQuery])
+  }, [apiUrl, market, search, boardQuery])
 
   useEffect(() => {
     const t = setTimeout(load, search ? 350 : 0)
@@ -253,15 +218,6 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     () => (typeFilter === 'all' ? leads : leads.filter((l) => (l.intents?.length ? l.intents : [l.type]).includes(typeFilter))),
     [leads, typeFilter],
   )
-
-  // Clients nothing has ever been shown to. They have no card on a deal board,
-  // so without this they simply stop existing the moment you open the pipeline.
-  const clientsWithNoDeal = useMemo(() => {
-    const withDeals = new Set(deals.map((d) => d.lead.id))
-    return leads.filter(
-      (l) => !withDeals.has(l.id) && !['WON', 'LOST', 'ARCHIVED'].includes(l.status)
-    ).length
-  }, [leads, deals])
 
 
   /**
@@ -317,6 +273,51 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     } finally {
       setMovingDeal(null)
     }
+  }
+
+  /** The next step, or the meeting's date. Optimistic, like a move. */
+  async function patchDeal(deal: Deal, patch: DealPatch) {
+    const apply = (to: Partial<Deal>) => setDeals((prev) => prev.map((d) => (d.id === deal.id ? { ...d, ...to } : d)))
+    const before: DealPatch = {}
+    for (const k of Object.keys(patch) as Array<keyof DealPatch>) before[k] = deal[k] ?? null
+    const save = async (body: DealPatch) => {
+      apply({ ...body, updatedAt: new Date().toISOString() } as Partial<Deal>)
+      const res = await fetch(`${apiUrl}/api/crm/opportunities/${deal.id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).catch(() => null)
+      return Boolean(res?.ok)
+    }
+    if (!(await save(patch))) {
+      apply({ ...before, updatedAt: deal.updatedAt } as Partial<Deal>)
+      failed('That did not save')
+      return
+    }
+    if (patch.nextStep === null && deal.nextStep) {
+      toast({
+        title: `Done: ${deal.nextStep}`,
+        description: `What happens next with ${deal.lead.name}?`,
+        action: <button onClick={() => void save(before)} className="text-sm font-semibold underline">Undo</button>,
+      })
+    } else if (patch.viewingAt) {
+      toast({ title: `${deal.lead.name}: date saved`, description: 'It is in the calendar too.' })
+    }
+  }
+
+  /** They said no to everything: the client closes, and every open deal with them. */
+  async function clientLost(deal: Deal) {
+    const copy = preparePlainMove('LOST', deal.lead.name)
+    if (!copy) return
+    setDeals((prev) => prev.filter((d) => d.lead.id !== deal.lead.id || d.stage === 'WON'))
+    const res = await fetch(`${apiUrl}/api/crm/pipeline/${deal.lead.id}/action`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(copy.body),
+    }).catch(() => null)
+    if (!res?.ok) failed('That did not save')
+    else toast({ title: copy.title, description: copy.description })
+    void refreshBoard()
   }
 
   /**
@@ -420,7 +421,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     }
     const markets = [...onBoard.values()]
     return { all: markets.length, LEBANON: markets.filter((m) => m === 'LEBANON').length, INTERNATIONAL: markets.filter((m) => m === 'INTERNATIONAL').length }
-  }, [onBoardPeople, deals, typeFilter])
+  }, [deals, typeFilter])
   const toAnswer = boardClients.filter((p) => p.bucket === 'TO_ANSWER').length
 
   // Sent here to find someone who is not on the board (lost, closed, or with
@@ -430,8 +431,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     // Once: the board refreshes every minute, and this must not keep resetting the filters.
     if (!focusLeadId || loading || focusHandled.current) return
     focusHandled.current = true
-    const onBoard = onBoardPeople.some((p) => p.id === focusLeadId) ||
-      deals.some((d) => d.lead.id === focusLeadId && BOARD_DEAL_COLUMNS.some((c) => c.stages.includes(d.stage)))
+    const onBoard = deals.some((d) => d.lead.id === focusLeadId && BOARD_DEAL_COLUMNS.some((c) => c.stages.includes(d.stage)))
     if (onBoard) {
       // A market or intent filter could hide them; clear both so the card shows.
       setMarket('all'); setTypeFilter('all'); setView('board')
@@ -439,12 +439,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
     }
     setOpenId(focusLeadId)
     setFocusLeadId(null)
-    toast({
-      title: 'Not on the board',
-      description: quietIds.has(focusLeadId)
-        ? 'They are under Gone quiet (on the Clients page) — here is their record.'
-        : 'They are lost, closed, parked, or have nothing in play — here is their record.',
-    })
+    toast({ title: 'No deal yet', description: 'Nothing is booked or agreed with them, so here is their record.' })
   }, [focusLeadId, loading, onBoardPeople, deals, quietIds])
   const onBoardIds = useMemo(() => new Set(onBoardPeople.map((p) => p.id)), [onBoardPeople])
 
@@ -490,7 +485,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           )}
         </div>
 
-        <select
+        {view !== 'board' && <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
           aria-label="Intent"
@@ -501,7 +496,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           <option value="SELLER">Selling</option>
           <option value="RENTER">Looking to rent</option>
           <option value="LANDLORD">Renting out</option>
-        </select>
+        </select>}
 
         <div className="max-sm:order-2 flex gap-1 bg-slate-100 rounded-lg p-1">
           {(['all', 'LEBANON', 'INTERNATIONAL'] as const).map((m) => (
@@ -527,45 +522,16 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           ))}
         </div>
 
-        {/* The client list is its own page now; it has no board views. */}
-        {mode === 'pipeline' && (
-        // Scrolls sideways on a narrow phone rather than cutting "Board" off.
-        <div className="max-sm:hidden flex gap-1 bg-slate-100 rounded-lg p-1 max-w-full overflow-x-auto [&>*]:shrink-0">
-          {/* Today and Deals are separate pages (each its own menu entry); these
-              are the way between them. */}
-          <Link
-            href="/admin/crm/today"
-            title="Today — what is booked and due"
-            className={`min-h-10 px-2.5 rounded-md transition-all inline-flex items-center gap-1 text-sm font-medium ${view === 'today' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
-          >
-            <Sun className="h-4 w-4" /> Today
-          </Link>
-          {/* Conversations have a page of their own; this is the way there. */}
-          <Link
-            href="/admin/inbox"
-            title="WhatsApp and Instagram conversations"
-            className="min-h-10 px-2.5 rounded-md transition-all inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-900"
-          >
-            <MessageCircle className="h-4 w-4" /> WhatsApp
-            {unreadChats > 0 && (
-              <span className="min-w-5 h-5 px-1.5 rounded-full bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center">
-                {unreadChats}
-              </span>
-            )}
-          </Link>
-          <Link
-            href="/admin/crm"
-            title="Deals board"
-            aria-label="Deals board"
-            className={`min-h-10 px-2.5 rounded-md transition-all inline-flex items-center gap-1 text-sm font-medium ${view === 'board' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
-          >
-            <LayoutGrid className="h-4 w-4" /> Deals
-          </Link>
-        </div>
-        )}
-
         {/* The page's actions sit on the same bar as its filters. They had a
             row to themselves above it. */}
+        {view === 'board' ? (
+          <button
+            onClick={() => setPickingClient(true)}
+            className="max-sm:order-1 inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-medium text-white hover:bg-slate-800 sm:h-9"
+          >
+            <Plus className="h-4 w-4" /> New deal
+          </button>
+        ) : (
         <div className="max-sm:order-1 flex items-center gap-1">
           <button
             onClick={exportCsv}
@@ -592,6 +558,7 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
             <Plus className="h-4 w-4" /><span className="max-sm:hidden">Add client</span>
           </button>
         </div>
+        )}
       </div>
 
       {/* Content */}
@@ -605,66 +572,28 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
       ) : loading ? (
         <div className="flex items-center justify-center py-20 text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
       ) : view === 'board' ? (
-        <DealBoard
+        <DealTracker
           deals={boardDeals}
           market={market}
-          onAssigned={refreshBoard}
+          search={search}
           canSeeMoney={canSeeMoney}
           rates={rates}
           busyId={movingDeal}
-          onMove={moveDeal}
-          onOpenClient={setOpenId}
-          onSetCommission={setCommission}
-          onNewDeal={() => setPickingClient(true)}
-          onRemoveDeal={removeDeal}
-          search={search}
-          clientsWithNoDeal={clientsWithNoDeal}
-          onOpenChat={(leadId) => router.push(`/admin/inbox?lead=${leadId}`)}
-          clients={boardClients}
           focusLeadId={focusLeadId}
-          onBook={async (leadId, to) => {
-            if (to === 'FLAG' || to === 'UNFLAG') {
-              const name = pipeline.find((p) => p.id === leadId)?.name ?? deals.find((d) => d.lead.id === leadId)?.lead.name ?? 'this client'
-              if (await flagClient(apiUrl, leadId, name, to === 'FLAG')) refreshBoard()
-              return
-            }
-            // Ping later / on hold / noise / not interested: no property involved.
-            if (isPlainMove(to)) {
-              const name = pipeline.find((p) => p.id === leadId)?.name ?? 'this client'
-              const copy = preparePlainMove(to, name)
-              if (!copy) return
-              const body = copy.body
-              // Off the board at once; the refresh confirms it.
-              if (to === 'LOST') setDeals((prev) => prev.filter((d) => d.lead.id !== leadId || d.stage === 'WON'))
-              setPipeline((prev) => to.startsWith('PING:')
-                ? prev.map((p) => (p.id === leadId ? { ...p, bucket: 'PING_LATER', pingAt: new Date(Date.now() + Number(to.slice(5)) * 86_400_000).toISOString() } : p))
-                : to === 'QUIET'
-                  ? prev.map((p) => (p.id === leadId ? { ...p, bucket: 'QUIET' } : p))
-                  : to.startsWith('HOLD:')
-                    ? prev.map((p) => (p.id === leadId ? {
-                        ...p, bucket: 'ON_HOLD',
-                        hold: { at: new Date().toISOString(), kind: to === 'HOLD:PARKED' ? 'PARKED' : 'CHECKING', note: (body as { note?: string }).note ?? null },
-                      } : p))
-                    : to === 'UNHOLD'
-                      ? prev.map((p) => (p.id === leadId ? { ...p, hold: null } : p))
-                      : prev.filter((p) => p.id !== leadId))
-              const res = await fetch(`${apiUrl}/api/crm/pipeline/${leadId}/action`, {
-                method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-              })
-              if (!res.ok) failed('That did not save')
-              else toast({ title: copy.title, description: copy.description })
-              refreshBoard()
-              return
-            }
-            setBookingStage(to as StartStage)
-            // Always the full record: the board's list carries the client's
-            // properties without their names, which showed every one of them
-            // as a blank "Shortlisted item".
-            const res = await fetch(`${apiUrl}/api/crm/${leadId}`, { credentials: 'include', cache: 'no-store' })
-            if (res.ok) setBookingFor((await res.json()).data)
+          onPatch={patchDeal}
+          onMove={moveDeal}
+          onAction={(deal, action) => {
+            if (action === 'DELETE') void removeDeal(deal)
+            else if (action === 'CLIENT_LOST') void clientLost(deal)
+            else if (action === 'FLAG' || action === 'UNFLAG') {
+              void flagClient(apiUrl, deal.lead.id, deal.lead.name, action === 'FLAG').then((ok) => { if (ok) void refreshBoard() })
+            } else void moveDeal(deal.id, action)
           }}
+          onOpenClient={setOpenId}
+          onOpenChat={(leadId) => router.push(`/admin/inbox?lead=${leadId}`)}
+          onSetCommission={setCommission}
+          onAssigned={refreshBoard}
+          onNewDeal={() => setPickingClient(true)}
         />
       ) : (
         leads.length === 0 ? (
@@ -684,85 +613,6 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
             initialShow={initialShow}
           />
         )
-      )}
-
-      {/* Where everyone off the board went, and what was earned. */}
-      {!loading && view === 'board' && (
-        <div className="flex flex-wrap gap-2 text-sm text-slate-500">
-          {/* Where people taken off the board went — and the way to bring one back. */}
-          {quietIds.size > 0 && (
-            <Link href="/admin/clients?show=quiet" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50" title="Not answering — off the board until they write">
-              Gone quiet: <strong className="text-slate-700">{quietIds.size}</strong>
-            </Link>
-          )}
-          <Link href="/admin/clients?show=lost" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50">
-            Lost: <strong className="text-slate-700">{stats?.byStatus?.LOST ?? 0}</strong>
-          </Link>
-          <Link href="/admin/clients?show=noise" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50">
-            Noise &amp; parked: <strong className="text-slate-700">{stats?.byStatus?.ARCHIVED ?? 0}</strong>
-          </Link>
-          {earnings && earnings.bySource?.some((r) => r.leads > 0) && (
-            <button
-              onClick={() => setShowChannels((v) => !v)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 hover:bg-slate-50"
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              {showChannels ? 'Hide' : 'Where leads come from'}
-            </button>
-          )}
-          {earnings && earnings.totalCommissionUsd > 0 && (
-            <span
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-emerald-800"
-              title={`Buyer side: $${earnings.buyerSide.commissionUsd.toLocaleString()} across ${earnings.buyerSide.count} deals · Seller side: $${earnings.sellerSide.commissionUsd.toLocaleString()} across ${earnings.sellerSide.count} properties`}
-            >
-              <DollarSign className="h-3.5 w-3.5" />
-              Earned (12mo): <strong>${earnings.totalCommissionUsd.toLocaleString()}</strong>
-            </span>
-          )}
-        </div>
-      )}
-
-      {showChannels && earnings && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-100">
-            <h3 className="text-sm font-semibold text-slate-800">Where leads come from</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Last 12 months. Commission per lead is the number that decides where the ad budget goes.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="text-left font-medium px-4 py-2">Channel</th>
-                  <th className="text-right font-medium px-4 py-2">Leads</th>
-                  <th className="text-right font-medium px-4 py-2">Won</th>
-                  <th className="text-right font-medium px-4 py-2">Conversion</th>
-                  <th className="text-right font-medium px-4 py-2">Commission</th>
-                  <th className="text-right font-medium px-4 py-2">Per lead</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {earnings.bySource.filter((r) => r.leads > 0).map((r) => (
-                  <tr key={r.source} className="hover:bg-slate-50">
-                    <td className="px-4 py-2 font-medium text-slate-800">
-                      {r.source.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())}
-                    </td>
-                    <td className="px-4 py-2 text-right text-slate-600">{r.leads}</td>
-                    <td className="px-4 py-2 text-right text-slate-600">{r.won}</td>
-                    <td className="px-4 py-2 text-right text-slate-600">{r.conversionPct}%</td>
-                    <td className="px-4 py-2 text-right font-medium text-emerald-700">
-                      {r.commissionUsd > 0 ? `$${r.commissionUsd.toLocaleString()}` : '—'}
-                    </td>
-                    <td className="px-4 py-2 text-right text-slate-500">
-                      {r.commissionPerLead > 0 ? `$${r.commissionPerLead.toLocaleString()}` : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
       )}
 
       {openLead && (
@@ -792,6 +642,8 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
         <ClientPicker
           apiUrl={apiUrl}
           leads={leads}
+          title="New deal: for which client?"
+          hint="Someone who just messaged you? Add them here, then pick the property."
           onClose={() => setPickingClient(false)}
           onPick={(l) => { setPickingClient(false); setBookingStage('VIEWING_BOOKED'); setBookingFor(l) }}
           onCreate={(name) => { setPickingClient(false); setPrefillName(name); setCreating(true) }}
@@ -804,117 +656,12 @@ export function CrmScreen({ mode, initialView }: { mode: 'pipeline' | 'clients';
           stage={bookingStage}
           onClose={() => setBookingFor(null)}
           onBooked={() => {
-            toast({ title: `${bookingFor.name} → ${stageLabel(bookingStage, bookingFor.market)}`, description: 'On the board as a deal now.' })
+            toast({ title: `${bookingFor.name} → ${stageLabel(bookingStage, bookingFor.market)}`, description: 'In Deals now.' })
             setBookingFor(null)
             load()
           }}
         />
       )}
-    </div>
-  )
-}
-
-/**
- * Which client is this deal for?
- *
- * Reads the already-loaded list rather than hitting the API — the clients are
- * on screen anyway, and a spinner between "New deal" and picking a name is pure
- * friction.
- */
-function ClientPicker({
-  apiUrl, leads, onClose, onPick, onCreate,
-}: {
-  apiUrl: string
-  leads: Lead[]
-  onClose: () => void
-  onPick: (lead: Lead) => void
-  onCreate: (name: string) => void
-}) {
-  const [q, setQ] = useState('')
-  // The page's list stops at the newest 100 clients. Anyone older is searched
-  // for on the server too, or "Nobody matches" offered to add an existing
-  // client again as a duplicate.
-  const [found, setFound] = useState<Lead[]>([])
-  const [searching, setSearching] = useState(false)
-  useEffect(() => {
-    const needle = q.trim()
-    if (needle.length < 2) { setFound([]); setSearching(false); return }
-    setSearching(true)
-    let gone = false
-    const t = setTimeout(() => {
-      fetch(`${apiUrl}/api/crm?${new URLSearchParams({ search: needle, limit: '40' })}`, { credentials: 'include', cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => { if (!gone) setFound(j?.data ?? []) })
-        .catch(() => {})
-        .finally(() => { if (!gone) setSearching(false) })
-    }, 250)
-    return () => { gone = true; clearTimeout(t) }
-  }, [q, apiUrl])
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    const base = needle
-      ? leads.filter((l) =>
-          [l.name, l.phone, l.whatsapp, l.email, l.askingFor]
-            .filter(Boolean)
-            .some((v) => String(v).toLowerCase().includes(needle))
-        )
-      : leads
-    const seen = new Set(base.map((l) => l.id))
-    return [...base, ...found.filter((l) => !seen.has(l.id))].slice(0, 40)
-  }, [leads, q, found])
-
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-start justify-center p-4 sm:p-10" onClick={onClose}>
-      <div
-        className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-4 border-b border-slate-100">
-          <h2 className="font-semibold text-slate-900">New deal — for which client?</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Someone who just messaged you? Add them here, then pick the property.
-          </p>
-          <input
-            autoFocus
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search by name, phone or what they want…"
-            className="mt-2 w-full min-h-11 sm:min-h-0 sm:h-9 px-3 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-          />
-        </div>
-        <div className="overflow-y-auto p-2 space-y-1">
-          {rows.map((l) => (
-            <button
-              key={l.id}
-              onClick={() => onPick(l)}
-              className="w-full text-left rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <span className="text-sm font-medium text-slate-900">{l.name}</span>
-                <span className="text-[11px] text-slate-500">{TYPE_LABELS[l.type]}</span>
-              </span>
-              {(l.askingFor || l.phone) && (
-                <span className="block text-xs text-slate-500 truncate">
-                  {l.askingFor || l.phone}
-                </span>
-              )}
-            </button>
-          ))}
-          {/* The WhatsApp case: they're not in the CRM yet, and making the user
-              leave this flow to add them is how enquiries get lost. */}
-          <button
-            onClick={() => onCreate(q.trim())}
-            className="w-full text-left inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {q.trim() ? `Add “${q.trim()}” as a new client` : 'Add someone new'}
-          </button>
-
-          {rows.length === 0 && q.trim() && !searching && (
-            <p className="text-sm text-slate-500 text-center py-6">Nobody matches “{q.trim()}”.</p>
-          )}
-        </div>
-      </div>
     </div>
   )
 }

@@ -144,7 +144,12 @@ export function FreeCallPanel({ lead, team, onChanged }: { lead: CallLead; team:
 
 interface Slot { at: string; label: string }
 
-function BookCallModal({ lead, team, onClose, onBooked }: { lead: CallLead; team: TeamMember[]; onClose: () => void; onBooked: () => void }) {
+export function BookCallModal({ lead, team, onClose, onBooked, initialAt }: {
+  lead: CallLead; team: TeamMember[]; onClose: () => void; onBooked: () => void
+  /** The time picked on the calendar: shown first, and ready to book if it is free. */
+  initialAt?: Date
+}) {
+  const wanted = initialAt?.toISOString() ?? null
   const [takerId, setTakerId] = useState<string>(lead.nextContactBy ?? '')
   const [slots, setSlots] = useState<Slot[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
@@ -156,17 +161,19 @@ function BookCallModal({ lead, team, onClose, onBooked }: { lead: CallLead; team
     let alive = true
     setSlots(null)
     setPicked(null)
-    const q = new URLSearchParams({ leadId: lead.id, ...(takerId ? { takerId } : {}) })
+    const q = new URLSearchParams({ leadId: lead.id, ...(takerId ? { takerId } : {}), ...(wanted ? { from: new Date(new Date(wanted).getTime() - 12 * 3_600_000).toISOString() } : {}) })
     fetch(`${API_URL}/api/crm/calls/slots?${q}`, { credentials: 'include', cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('slots'))))
       .then((j) => {
         if (!alive) return
-        setSlots(j.data?.slots ?? [])
+        const free: Slot[] = j.data?.slots ?? []
+        setSlots(free)
+        if (wanted) setPicked(free.some((s) => s.at === wanted) ? wanted : null)
         if (!takerId && j.data?.takerId) setTakerId(j.data.takerId)
       })
       .catch(() => { if (alive) { setSlots([]); setError('Could not load the free times.') } })
     return () => { alive = false }
-  }, [lead.id, takerId])
+  }, [lead.id, takerId, wanted])
 
   // Grouped by day, so a week of quarter hours stays readable on a phone.
   const days = useMemo(() => {
@@ -244,6 +251,9 @@ function BookCallModal({ lead, team, onClose, onBooked }: { lead: CallLead; team
             placeholder="What it's about (optional)"
             className="w-full min-h-11 rounded-lg border border-slate-300 px-3 text-base sm:text-sm"
           />
+          {wanted && slots !== null && !slots.some((s) => s.at === wanted) && (
+            <p className="text-sm text-amber-800">{callTimeLabel(wanted)} is not free for a call. Pick another time.</p>
+          )}
           {error && <p className="text-sm text-red-700">{error}</p>}
         </div>
         <div className="px-4 py-3 border-t border-slate-200">

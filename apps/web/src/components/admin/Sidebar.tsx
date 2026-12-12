@@ -19,8 +19,7 @@ import {
   MapPin,
   ListFilter,
   ClipboardList,
-  UserSearch,
-  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature, ListOrdered,
+  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature, ListOrdered, ListChecks, CalendarDays, Briefcase,
 } from 'lucide-react'
 import { CITY_MAPS } from '@/lib/city-maps'
 import { useAuth } from '@/contexts/AuthContext'
@@ -72,9 +71,12 @@ const GROUPS: NavGroup[] = [
       // Sort first: it is where a day's backlog gets cleared, one person at a
       // time. The badge is how many people are waiting on a decision.
       { name: 'Sort', href: '/admin/crm/sort', icon: Layers, badge: 'sort' },
+      // …and this is where they go once sorted: to send, checking, talking, planned.
+      { name: 'Following up', href: '/admin/crm/following', icon: ListChecks },
       { name: 'Today', href: '/admin/crm/today', icon: Sun },
-      // People before a deal are in Sort; this board is deals only.
-      { name: 'Deals', href: '/admin/crm', icon: UserSearch, except: ['/admin/crm/sort', '/admin/crm/today'] },
+      { name: 'Calendar', href: '/admin/crm/calendar', icon: CalendarDays },
+      // One client and one property, from the first viewing until it closes.
+      { name: 'Deals', href: '/admin/crm', icon: Briefcase, except: ['/admin/crm/sort', '/admin/crm/following', '/admin/crm/today', '/admin/crm/calendar'] },
       { name: 'WhatsApp', href: '/admin/inbox', icon: MessageCircle, badge: 'inbox' },
       { name: 'Clients', href: '/admin/clients', icon: Users },
       { name: 'Viewing agreements', href: '/admin/agreements', icon: FileSignature },
@@ -133,6 +135,7 @@ export const ADMIN_NAV_ITEMS = [
   { name: 'AI usage and budget', href: '/admin/settings/ai-usage', icon: Gauge },
   { name: 'Commission', href: '/admin/settings/commission', icon: Percent },
   { name: 'Markets', href: '/admin/settings/markets', icon: MapPin },
+  { name: 'Google account', href: '/admin/settings/google', icon: CalendarDays },
   { name: 'Website content', href: '/admin/content', icon: FileText },
 ]
 

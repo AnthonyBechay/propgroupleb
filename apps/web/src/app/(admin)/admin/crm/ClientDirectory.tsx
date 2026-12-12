@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import {
   type Lead, type LeadType, TYPE_LABELS, TYPE_META, STATUS_META,
-  formatLastContact, isPastClient, isReturningClient, formatPlanned, hasAwaitingFeedback, isWaitingOnUs,
+  formatLastContact, holdLabel, isPastClient, isReturningClient, formatPlanned, hasAwaitingFeedback, isWaitingOnUs,
 } from './types'
 import { countryFlag } from '@/lib/market'
 
@@ -27,7 +27,7 @@ type Sort = 'recent' | 'contact' | 'newest' | 'name'
 const CLOSED = ['WON', 'LOST', 'ARCHIVED']
 const SHOWS: Array<{ key: Show; label: string; hint: string }> = [
   { key: 'active', label: 'Active', hint: 'Something happening: a live deal, a chat or call in the last 30 days, a follow-up planned, or new' },
-  { key: 'hold', label: 'On hold', hint: 'Checking something for them, or parked' },
+  { key: 'hold', label: 'On hold', hint: 'Checking something for them, something to send, or parked' },
   { key: 'quiet', label: 'Gone quiet', hint: 'Moved off the board as not answering. They come back when they write' },
   { key: 'dormant', label: 'Dormant', hint: 'Still open, nothing in 30 days' },
   { key: 'past', label: 'Past clients', hint: 'Bought or sold with us' },
@@ -220,7 +220,7 @@ function ClientRow({
             </span>
             {held && (
               <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200" title={l.holdNote ?? undefined}>
-                {l.holdKind === 'PARKED' ? 'Parked' : 'Checking'}{l.holdNote ? `: ${l.holdNote}` : ''}
+                {holdLabel(l.holdKind, l.holdNote)}
               </span>
             )}
             {quiet && <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Gone quiet</span>}

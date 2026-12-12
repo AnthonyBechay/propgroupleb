@@ -5,7 +5,8 @@ import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/toast'
 import { MoveMenu, type ClientMove } from './DealMenus'
 import { BookViewingModal, type StartStage } from './BookViewingModal'
-import { type Lead, type LeadType, stageLabel } from './types'
+import type { TeamMember } from './Assignees'
+import { type HoldKind, type Lead, type LeadType, stageLabel } from './types'
 
 const SUPPLY: LeadType[] = ['SELLER', 'LANDLORD']
 
@@ -49,19 +50,25 @@ export function plainMoveCopy(to: ClientMove, name: string) {
   const days = to.startsWith('PING:') ? Number(to.slice(5)) : 0
   if (to.startsWith('HOLD:') || to === 'UNHOLD') {
     const parked = to === 'HOLD:PARKED'
+    const sending = to === 'HOLD:SENDING'
     return {
       confirm: null,
+      // "Send them something" that does not say what helps nobody.
+      noteRequired: sending,
       ask: to === 'UNHOLD' ? null : parked
         ? `Park ${name} for now.\n\nWhat are you waiting for? (optional)`
+        : sending
+        ? `Something to send ${name}.\n\nWhat do they need? (e.g. "floor plans and the payment plan for PG-1074")`
         : `Checking something for ${name}.\n\nWhat are you checking? (optional, e.g. "asking the developer about the 3rd floor")`,
-      body: to === 'UNHOLD' ? { action: 'unhold' } : { action: 'hold', kind: parked ? 'PARKED' : 'CHECKING' },
-      title: to === 'UNHOLD' ? `${name}: off hold` : parked ? `${name}: parked` : `${name}: checking for them`,
+      body: to === 'UNHOLD' ? { action: 'unhold' } : { action: 'hold', kind: to.slice(5) },
+      title: to === 'UNHOLD' ? `${name}: off hold` : parked ? `${name}: parked` : sending ? `${name}: to send` : `${name}: checking for them`,
       description: to === 'UNHOLD'
         ? 'Back in the column their chat puts them in.'
         : 'In "On hold" until someone moves them. If they write, they show in "To answer".',
     }
   }
   return {
+    noteRequired: false,
     ask: null as string | null,
     confirm: to === 'NOISE'
       ? `Mark ${name} as noise?\n\nThey leave the board and the inbox, and come back by themselves if they ever write again.`
@@ -94,6 +101,10 @@ export function preparePlainMove(to: ClientMove, name: string) {
   if (copy.ask) {
     const typed = window.prompt(copy.ask, '')
     if (typed === null) return null
+    if (copy.noteRequired && !typed.trim()) {
+      window.alert('Nothing was changed: write what to send them, so whoever picks it up knows.')
+      return null
+    }
     if (typed.trim()) body = { ...body, note: typed.trim().slice(0, 200) }
   }
   return { ...copy, body }
@@ -106,12 +117,16 @@ export function preparePlainMove(to: ClientMove, name: string) {
  * the whole complaint.
  */
 export function ClientMoveButton({
-  lead, onMoved, buttonClassName,
+  lead, onMoved, buttonClassName, team, onAssigned,
 }: {
-  lead: { id: string; name: string; market?: string | null; type?: LeadType | null; intents?: LeadType[] | null; flaggedAt?: string | null; holdAt?: string | null }
+  lead: { id: string; name: string; market?: string | null; type?: LeadType | null; intents?: LeadType[] | null; flaggedAt?: string | null; holdAt?: string | null; holdKind?: HoldKind | null; assignees?: string[] }
   /** After the move saved: refresh whatever shows this client. */
   onMoved?: (to: ClientMove) => void
   buttonClassName?: string
+  /** Who can look after them, to assign from the menu. */
+  team?: TeamMember[]
+  /** After the people looking after them changed. */
+  onAssigned?: (next: string[]) => void
 }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
   const [booking, setBooking] = useState<{ lead: Lead; stage: StartStage } | null>(null)
@@ -160,7 +175,8 @@ export function ClientMoveButton({
         meeting={lead.market !== 'LEBANON'}
         supplyOnly={supplyOnly}
         flagged={Boolean(lead.flaggedAt)}
-        held={Boolean(lead.holdAt)}
+        held={lead.holdAt ? lead.holdKind ?? 'CHECKING' : null}
+        assign={team?.length ? { leadId: lead.id, value: lead.assignees ?? [], team, onChanged: onAssigned } : undefined}
         onPick={(to) => { void pick(to) }}
         buttonClassName={buttonClassName}
       />
@@ -170,7 +186,7 @@ export function ClientMoveButton({
           stage={booking.stage}
           onClose={() => setBooking(null)}
           onBooked={() => {
-            toast({ title: `${lead.name} → ${stageLabel(booking.stage, booking.lead.market)}`, description: 'On the board as a deal now.' })
+            toast({ title: `${lead.name} → ${stageLabel(booking.stage, booking.lead.market)}`, description: 'In Deals now.' })
             const stage = booking.stage
             setBooking(null)
             onMoved?.(stage)

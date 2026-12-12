@@ -57,8 +57,10 @@ const STAGE_COPY: Record<StartStage, { title: string; question: (name: string) =
 }
 
 export function BookViewingModal({
-  lead, onClose, onBooked, stage = 'VIEWING_BOOKED',
+  lead, onClose, onBooked, stage = 'VIEWING_BOOKED', initialAt,
 }: {
+  /** The time picked on the calendar. */
+  initialAt?: Date
   lead: Lead
   onClose: () => void
   onBooked: () => void
@@ -71,6 +73,7 @@ export function BookViewingModal({
   const [loading, setLoading] = useState(true)
   const [picked, setPicked] = useState<Candidate | null>(null)
   const [when, setWhen] = useState(() => {
+    if (initialAt) return toLocalInput(initialAt)
     // Default to tomorrow at 15:00 — viewings are rarely booked for right now.
     const d = new Date()
     d.setDate(d.getDate() + 1)

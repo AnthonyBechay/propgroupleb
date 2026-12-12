@@ -382,18 +382,17 @@ Human codes clients quote back over WhatsApp. `apps/backend/src/utils/reference.
 
 ## CRM (`apps/web/src/app/(admin)/admin/crm/**`)
 
-The pipeline page has **Board** and **Today** (what needs you now). The
+**Today** is what is booked and due; **Deals** tracks each deal. The
 **Overview** (state of the business) is on the Dashboard (`/admin`), not in the
 pipeline; its ad account panel is Settings → Meta ads (`/admin/settings/ads`)
 and AI spend is Settings → AI usage. **Clients** (`/admin/clients`) is the
 directory. Plus a drawer per client.
 
-**Menu (since 2026-11-29): Sort · Today · Deals · WhatsApp · Clients.**
-`/admin/crm` is the **deals board only** (`DealBoard` has no People / Deals /
-Both switch; people before a deal are worked in Sort, and the board's toolbar
-links there). Deal columns keep the same names in every market filter
-("Viewing / meeting", "Viewed / met", Reserved always present); cards still
-say "Meeting booked" / "Viewing booked" for their own market. Today is its
+**Menu (since 2026-12-12): Sort · Following up · Today · Calendar · Deals ·
+WhatsApp · Clients.** `/admin/crm` is **deals only**; people before a deal are
+worked in Sort and then live in Following up. Stages keep the same names in every
+market filter; a deal says "Meeting booked" or "Viewing booked" for its own
+market. Today is its
 own page, `/admin/crm/today` (`?view=today` redirects there). The
 `/api/crm/pipeline` people buckets below are unchanged and still feed Sort,
 Today and the board's counts.
@@ -435,10 +434,41 @@ clients; counting every record never closed said "125 open clients" for a
 board of a few dozen. `GET /api/crm` rows carry `active`.
 
 **On hold** (`Lead.holdAt`/`holdKind`/`holdNote`, a board column): *Checking
-for them* (we owe them an answer) or *Park for now*, with a note, from any Move
-menu. Only a person sets it; every other move, and a deal reaching a viewing
-(`syncLeadStatus`), clears it. A message they sent before the hold does not
+for them* (we owe them an answer), *Send them something* (`SENDING`; the note
+saying what is required, and Today lists them at once) or *Park for now*, with a
+note, from any Move menu. The same menu assigns the client. Only a person sets
+it; every other move, and a deal reaching a viewing (`syncLeadStatus`), clears it. A message they sent before the hold does not
 make them "To answer"; a newer one does. Today lists checks older than 2 days.
+
+**Following up** (`/admin/crm/following`, `crm/FollowingView.tsx`) is where people
+go once sorted: to send, checking, talking, planned (pings and calls), parked,
+assistant, gone quiet. It reads the same `GET /pipeline` as Sort, so nobody is in
+neither place. `loadPipeline()` includes anyone on hold or planned for later, even
+with no chat or with a live deal.
+
+**Deals** (`/admin/crm`, `crm/DealTracker.tsx`) is a list ordered by what each deal
+needs next: needs you now, no next step, coming up, closed. `LeadOpportunity.nextStep`
+/ `nextStepAt` hold the plan; a booked viewing counts as its own next step. It
+replaced the kanban board (the owner found it confusing): do not bring columns,
+tiles or a funnel back.
+
+**Calendar** (`/admin/crm/calendar`, `GET /api/crm/calendar`) shows calls and
+`VIEWING_BOOKED` deals plus the company's other Google events, in Beirut time. It
+stores nothing of its own.
+
+**Company Google account** (Settings → Google account, admins only):
+`services/google-account.service.ts` holds the one OAuth connection, separate from
+"Sign in with Google" but on the same client. The refresh token is AES-GCM
+encrypted in SystemSetting with a key derived from `JWT_SECRET`, so rotating that
+secret means connecting again. Redirect: `BACKEND_URL/api/google/callback`.
+- *Contacts* (`google-contacts.service.ts`, every 15 min): clients → Google, one
+  way. Links live in `GoogleContactLink`, not on Lead, so a sync never moves
+  `Lead.updatedAt`. Never deletes, never edits a contact the team already had.
+- *Calendar* (`google-calendar.service.ts`, on each booking and every 5 min): both
+  ways; the CRM wins a conflict. Event ids are derived from the booking, and
+  `decide()` is the whole rule. **Any new code that books, moves or cancels calls
+  `calendarChanged()`.** Busy events there are never offered as call times; with
+  Google down, calls are offered as before.
 
 **Gone quiet has no column.** The bucket still exists (`quietAt`), but the board
 hides it; those clients are on the Clients page (Show → Gone quiet,
@@ -452,8 +482,7 @@ Properties lit.
 
 ### The board is a pipeline of DEALS, not of people
 
-`DealBoard.tsx` reads `GET /api/crm/deals` — one card per **opportunity**,
-columns keyed on `OpportunityStage`. A client with three deals appears three
+`DealTracker.tsx` reads `GET /api/crm/deals` — one row per **opportunity**. A client with three deals appears three
 times, deliberately.
 
 This replaced a client kanban (`LeadBoard.tsx`, deleted) whose columns were

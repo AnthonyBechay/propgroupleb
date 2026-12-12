@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { AuthenticatedRequest } from '../types/index.js';
 import { getChatAiSettings } from '../services/ai-settings.service.js';
 import { autoReplyEnabled } from '../services/auto-reply.service.js';
+import { calendarChanged } from '../services/google-calendar.service.js';
 import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -63,6 +64,10 @@ const INBOUND_SOURCES = ['FACEBOOK_AD', 'INQUIRY', 'WHATSAPP', 'FAVORITE'];
 /** Selling or renting out: someone to list, not someone to show property to. */
 const SUPPLY = ['SELLER', 'LANDLORD'];
 
+/** What a hold is about. Anything unknown (an old row) reads as a check. */
+const HOLD_KINDS = ['CHECKING', 'SENDING', 'PARKED'] as const;
+const holdKindOf = (kind: string | null) => HOLD_KINDS.find((k) => k === kind) ?? 'CHECKING';
+
 type Bucket = 'TO_ANSWER' | 'ASSISTANT' | 'WITH_YOU' | 'ON_HOLD' | 'QUIET' | 'PING_LATER';
 
 /**
@@ -77,7 +82,15 @@ async function loadPipeline(market: unknown) {
       where: {
         status: { notIn: ['WON', 'LOST', 'ARCHIVED'] },
         ...(market === 'LEBANON' || market === 'INTERNATIONAL' ? { market } : {}),
-        opportunities: { none: { stage: { in: ADVANCED as never } } },
+        // With a viewing booked or later they are on the Deals page — unless the
+        // team also put them on hold or planned to come back to them.
+        AND: [{
+          OR: [
+            { opportunities: { none: { stage: { in: ADVANCED as never } } } },
+            { holdAt: { not: null } },
+            { nextContactAt: { gt: new Date(now) } },
+          ],
+        }],
         // Someone in a live conversation, or a lead that came in on its own in
         // the last month (an ad form, a website enquiry). Everybody else is in
         // the client list.
@@ -87,10 +100,14 @@ async function loadPipeline(market: unknown) {
           // A ping that came due this month — set by the team, or by a website
           // form from someone we already knew (website-intake.service.ts).
           { nextContactAt: { gte: new Date(now - FRESH_MS), lte: new Date(now) } },
+          // Put on hold or planned for later by the team: someone to come back
+          // to, chat or no chat — the Following up page lists them all.
+          { holdAt: { not: null } },
+          { nextContactAt: { gt: new Date(now) } },
         ],
       },
       select: {
-        id: true, name: true, market: true, type: true, intents: true, isInvestor: true, source: true,
+        id: true, name: true, phone: true, whatsapp: true, market: true, type: true, intents: true, isInvestor: true, source: true,
         adLabel: true, adId: true, askingFor: true, budgetMax: true, lastContactAt: true, createdAt: true,
         nextContactAt: true, nextContactNote: true, nextContactKind: true, nextContactBy: true, snoozedAt: true, quietAt: true,
         flaggedAt: true, flagNote: true, flaggedBy: true,
@@ -135,7 +152,7 @@ async function loadPipeline(market: unknown) {
     // A seller or landlord with no buyer side is not someone to book a viewing
     // for — unless they are actually writing to us.
     const relevant = leads.filter(
-      (l) => l.conversations.length > 0 || !(l.intents.length ? l.intents : [l.type]).every((t) => SUPPLY.includes(t))
+      (l) => l.conversations.length > 0 || l.holdAt || (l.nextContactAt && l.nextContactAt.getTime() > now) || !(l.intents.length ? l.intents : [l.type]).every((t) => SUPPLY.includes(t))
     );
 
     // Whether the assistant answers at all, and how it treats a team reply —
@@ -209,9 +226,10 @@ async function loadPipeline(market: unknown) {
         bucket = 'TO_ANSWER';
         reason = callLabel ? `${callLabel} — call them now` : `Ping them${l.nextContactNote ? `: ${l.nextContactNote}` : ' — the date you set has come'}`;
       } else if (l.holdAt) {
-        // Someone is checking something for them, or parked them on purpose.
+        // Someone is checking something for them, has to send them something,
+        // or parked them on purpose.
         bucket = 'ON_HOLD';
-        reason = l.holdNote;
+        reason = l.holdKind === 'SENDING' ? `To send: ${l.holdNote ?? 'not written down'}` : l.holdNote;
       } else if (!chat) {
         // A lead form or a website enquiry: no chat, so someone has to call.
         bucket = l.lastContactAt ? 'WITH_YOU' : 'TO_ANSWER';
@@ -236,6 +254,7 @@ async function loadPipeline(market: unknown) {
       return {
         id: l.id,
         name: l.name,
+        phone: l.whatsapp ?? l.phone,
         assignees: l.assignees,
         market: l.market,
         type: l.type,
@@ -261,10 +280,11 @@ async function loadPipeline(market: unknown) {
             }
           : null,
         pingAt,
+        isCall: l.nextContactKind === 'CALL',
         lastActivity,
         silentFor,
         flag: l.flaggedAt ? { at: l.flaggedAt, note: l.flagNote, by: l.flaggedBy } : null,
-        hold: l.holdAt ? { at: l.holdAt, kind: l.holdKind === 'PARKED' ? 'PARKED' : 'CHECKING', note: l.holdNote } : null,
+        hold: l.holdAt ? { at: l.holdAt, kind: holdKindOf(l.holdKind), note: l.holdNote } : null,
       };
     })
       // A month of silence with nothing planned: off the board until they write.
@@ -367,7 +387,7 @@ function doneLabel(action: string, d: Record<string, unknown>): string | null {
     const days = Number(d.days) || 7;
     switch (d.action) {
       case 'ping_later': return `Ping in ${days === 30 ? 'a month' : days === 7 ? 'a week' : `${days} days`}`;
-      case 'hold': return d.kind === 'PARKED' ? 'Parked' : 'Checking for them';
+      case 'hold': return d.kind === 'PARKED' ? 'Parked' : d.kind === 'SENDING' ? 'To send them something' : 'Checking for them';
       case 'unhold': return 'Taken off hold';
       case 'noise': return 'Noise';
       case 'not_interested': return 'Not interested';
@@ -451,7 +471,7 @@ router.get(
         .filter((d) => nameOf.has(d.leadId))
         .map((d) => ({ ...d, name: nameOf.get(d.leadId)!.name, market: nameOf.get(d.leadId)!.market })),
       later: later.map((l) => ({ id: l.id, name: l.name, market: l.market, phone: l.phone ?? l.whatsapp, at: l.nextContactAt, note: l.nextContactNote })),
-      hold: held.map((l) => ({ id: l.id, name: l.name, market: l.market, phone: l.phone ?? l.whatsapp, at: l.holdAt, kind: l.holdKind === 'PARKED' ? 'PARKED' : 'CHECKING', note: l.holdNote })),
+      hold: held.map((l) => ({ id: l.id, name: l.name, market: l.market, phone: l.phone ?? l.whatsapp, at: l.holdAt, kind: holdKindOf(l.holdKind), note: l.holdNote })),
     });
   })
 );
@@ -477,8 +497,9 @@ router.get(
 //                    afterwards brings them back.
 //   ping_later     — snooze until a date; then they are back in "To answer".
 //   not_interested — said no. Lost; still in the client list.
-//   hold           — "On hold": checking something for them (kind CHECKING)
-//                    or parked until something happens (PARKED), with a note.
+//   hold           — "On hold": checking something for them (kind CHECKING),
+//                    something to send them (SENDING — the note says what, and
+//                    is required) or parked until something happens (PARKED).
 //   unhold         — off hold, back to wherever the conversation puts them.
 // Every other move takes them off hold.
 // POST /api/crm/pipeline/:id/flag — paint the client's cards red for the team
@@ -508,10 +529,12 @@ router.post(
     const body = z
       .object({
         action: z.enum(['noise', 'quiet', 'ping_later', 'not_interested', 'hold', 'unhold']),
-        kind: z.enum(['CHECKING', 'PARKED']).optional(),
+        kind: z.enum(HOLD_KINDS).optional(),
         days: z.number().int().min(1).max(180).optional(),
         note: z.string().trim().max(200).optional(),
       })
+      // "Send them something" without saying what is no use to whoever picks it up.
+      .refine((b) => b.action !== 'hold' || b.kind !== 'SENDING' || Boolean(b.note), { message: 'Write what to send them', path: ['note'] })
       .parse(req.body ?? {});
     const lead = await prisma.lead.findUnique({ where: { id: req.params.id }, select: { id: true, holdNote: true } });
     if (!lead) { sendNotFound(res, 'Lead'); return; }
@@ -566,6 +589,8 @@ router.post(
         },
       });
     }
+    // A booked call goes with a snooze, a loss or noise.
+    calendarChanged();
     // Whatever was decided, the website forms that brought them in are dealt with.
     await markWebsiteItemsHandled(lead.id);
     await logAdminAction('PIPELINE_ACTION', 'lead', lead.id, { action: body.action, days: body.days, kind: body.kind }, req as AuthenticatedRequest);

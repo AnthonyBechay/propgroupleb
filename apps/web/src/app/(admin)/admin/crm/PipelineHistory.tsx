@@ -44,6 +44,8 @@ function describe(e: Entry, market?: string | null): string | null {
       if (!d.stage || d.stage === d.from) return d.viewingAt ? `Rescheduled${what} to ${when(d.viewingAt)}` : null
       if (d.stage === 'REJECTED') return `Not this property:${what || ' a property'}`
       return `Moved${what || ' a deal'}${d.from ? ` from ${stage(d.from)}` : ''} to ${stage(d.stage)}${d.viewingAt ? ` (${when(d.viewingAt)})` : ''}`
+    case 'DEAL_NEXT_STEP':
+      return d.nextStep ? `Next step${what ? ` on${what}` : ''}: ${d.nextStep}` : d.done ? `Done: ${d.done}` : null
     case 'CLOSE_OPPORTUNITY':
       return `Closed a sale${what}`
     case 'DELETE_OPPORTUNITY':

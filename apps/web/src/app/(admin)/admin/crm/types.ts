@@ -54,6 +54,9 @@ export interface Opportunity {
   viewedAt: string | null
   rejectionReason: RejectionReason | null
   feedback: string | null
+  /** What happens next on this deal, and by when. */
+  nextStep?: string | null
+  nextStepAt?: string | null
   /** Which apartment it turned out to be — "Studio 1204, 12th floor". */
   soldUnitRef: string | null
   soldPrice: number | null
@@ -273,12 +276,21 @@ export interface Lead {
   flaggedAt?: string | null
   flagNote?: string | null
   flaggedBy?: string | null
-  /** On hold on the board: CHECKING something for them, or PARKED. */
+  /** On hold on the board: see HoldKind. */
   holdAt?: string | null
-  holdKind?: 'CHECKING' | 'PARKED' | null
+  holdKind?: HoldKind | null
   holdNote?: string | null
   /** Something is happening with them (see utils/client-activity.ts on the API). */
   active?: boolean
+}
+
+/** On hold because we are checking something, have something to send them, or parked them. */
+export type HoldKind = 'CHECKING' | 'SENDING' | 'PARKED'
+
+/** One wording for a hold, wherever it shows. */
+export function holdLabel(kind: HoldKind | null | undefined, note?: string | null): string {
+  const label = kind === 'PARKED' ? 'Parked' : kind === 'SENDING' ? 'To send' : 'Checking for them'
+  return note ? `${label}: ${note}` : label
 }
 
 /**
@@ -663,6 +675,7 @@ export const BOARD_DEAL_COLUMNS = DEAL_COLUMNS.filter((c) => c.key !== 'SUGGESTE
 export interface PipelineClient {
   id: string
   name: string
+  phone?: string | null
   /** Who in the office looks after them (user ids). */
   assignees?: string[]
   market: LeadMarket
@@ -675,6 +688,8 @@ export interface PipelineClient {
   bucket: 'TO_ANSWER' | 'ASSISTANT' | 'WITH_YOU' | 'ON_HOLD' | 'QUIET' | 'PING_LATER'
   /** Ping later: when they come back to "To answer". */
   pingAt: string | null
+  /** The date is a booked free call, not a reminder. */
+  isCall?: boolean
   reason: string | null
   /** Who sent the last message on their chat. */
   lastFrom: 'client' | 'assistant' | 'team' | null
@@ -693,8 +708,8 @@ export interface PipelineClient {
   lastActivity: string
   /** Flagged red for the team. */
   flag: { at: string; note: string | null; by: string | null } | null
-  /** On hold: checking something for them, or parked until something happens. */
-  hold: { at: string; kind: 'CHECKING' | 'PARKED'; note: string | null } | null
+  /** On hold: see HoldKind. */
+  hold: { at: string; kind: HoldKind; note: string | null } | null
 }
 
 export const CLIENT_COLUMNS: Array<{ key: PipelineClient['bucket']; label: string; hint: string; accent: string }> = [
@@ -804,27 +819,6 @@ export function dealCommission(d: Deal | Opportunity, rates?: CommissionRates | 
     ? ((d.sellerPct ?? 0) + (d.buyerPct ?? 0)) / 100
     : standard
   return { usd: Math.round(price * rate), forecast: true }
-}
-
-/** Something that needs doing on this deal, or null when it's simply waiting. */
-export function dealAlert(d: Deal): { text: string; tone: 'red' | 'amber' } | null {
-  const now = Date.now()
-  if (d.stage === 'VIEWING_BOOKED') {
-    if (!d.viewingAt) return { text: 'No date set', tone: 'red' }
-    const at = new Date(d.viewingAt).getTime()
-    if (at < now) return { text: 'Viewing passed — how did it go?', tone: 'red' }
-    // By calendar day, not "within 24 hours": tomorrow evening is not today.
-    const day = (t: number) => new Date(t).toDateString()
-    if (day(at) === day(now)) return { text: 'Viewing today', tone: 'amber' }
-    if (day(at) === day(now + 864e5)) return { text: 'Viewing tomorrow', tone: 'amber' }
-  }
-  if (d.stage === 'VIEWED' && !d.feedback) return { text: 'No feedback yet', tone: 'amber' }
-  if (d.stage === 'RESERVED' && !d.soldPrice) return { text: 'Agreed price not recorded', tone: 'amber' }
-  if (d.stage === 'WON' && d.commissionUsd == null) return { text: 'Commission not recorded', tone: 'amber' }
-  // A deal nobody has touched in three weeks is quietly dying.
-  const idle = (now - new Date(d.updatedAt).getTime()) / 864e5
-  if (isLiveDeal(d) && idle > 21) return { text: `Untouched ${Math.round(idle)} days`, tone: 'amber' }
-  return null
 }
 
 /** Where our money on an agreed deal stands — mirrors payoutStatus() on the server. */

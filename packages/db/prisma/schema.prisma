@@ -1650,10 +1650,11 @@ model Lead {
   flagNote  String?
   flaggedBy String?
 
-  // "On hold" on the board: we are checking something for them (CHECKING) or
-  // waiting on something before the next step (PARKED). Set only by a person,
-  // kept until someone moves them on. A message from them still puts them in
-  // "To answer" first.
+  // "On hold" on the board: we are checking something for them (CHECKING), have
+  // something to send them — holdNote says what (SENDING) — or are waiting on
+  // something before the next step (PARKED). Set only by a person, kept until
+  // someone moves them on. A message from them still puts them in "To answer"
+  // first.
   holdAt   DateTime?
   holdKind String?
   holdNote String?
@@ -1706,6 +1707,9 @@ model Lead {
   // Viewing agreements this client signed in front of an agent.
   viewingAgreements ViewingAgreement[]
 
+  // Their entry in the company's Google Contacts.
+  googleContact GoogleContactLink?
+
   @@index([market])
   @@index([status])
   @@index([type])
@@ -1715,6 +1719,26 @@ model Lead {
   @@index([userId])
   @@index([createdAt])
   @@map("leads")
+}
+
+/// A client's contact in the company Google account. A table of its own so a
+/// sync never touches Lead.updatedAt, which orders the client list.
+model GoogleContactLink {
+  leadId       String @id
+  /// Google's id for the person: "people/c123".
+  resourceName String
+  /// We created it, so we keep its name and number up to date. False = the
+  /// number was already in Google Contacts, and is left as the team typed it.
+  owned        Boolean
+  /// What we last sent, to notice a change in the CRM.
+  hash         String
+  /// Somebody deleted it in Google: do not bring it back.
+  removedAt    DateTime?
+  syncedAt     DateTime  @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@map("google_contact_links")
 }
 
 model LeadContact {
@@ -2068,6 +2092,11 @@ model LeadOpportunity {
   viewedAt        DateTime?
   rejectionReason RejectionReason?
   feedback        String? // what the client actually said
+
+  // What happens next on this deal and by when ("Send the contract", Tuesday).
+  // Typed on the Deals page; cleared when someone ticks it done.
+  nextStep   String?
+  nextStepAt DateTime?
 
   // Which apartment this actually turned out to be — "Studio 1204, 12th floor".
   // Only meaningful when the deal was against a repeatable unit type.

@@ -69,6 +69,57 @@ export async function assign(leadId: string, userIds: string[]): Promise<boolean
 }
 
 /**
+ * The same choice laid out inside another menu (Move). Ticking a name saves at
+ * once and leaves the menu open, so "give it to Gaby" and "send the floor
+ * plans" are one visit.
+ */
+export function AssignList({ leadId, value, team, onChanged }: {
+  leadId: string
+  value: string[]
+  team: TeamMember[]
+  onChanged?: (next: string[]) => void
+}) {
+  const [ids, setIds] = useState(value)
+  const [busy, setBusy] = useState(false)
+  const key = value.join(',')
+  useEffect(() => setIds(value), [key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggle = async (id: string) => {
+    const before = ids
+    const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+    setIds(next)
+    setBusy(true)
+    if (await assign(leadId, next)) onChanged?.(next)
+    else { setIds(before); alert('That did not save — nothing was changed. Try again.') }
+    setBusy(false)
+  }
+
+  return (
+    <div className="grid grid-cols-2 gap-1 px-2.5 py-1">
+      {team.map((t) => {
+        const on = ids.includes(t.id)
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={on}
+            disabled={busy}
+            title={t.name}
+            onClick={() => void toggle(t.id)}
+            className={`flex min-h-9 min-w-0 items-center gap-1.5 rounded-md border px-1.5 text-left text-xs font-medium ${on ? 'border-emerald-300 bg-emerald-50 text-slate-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+          >
+            <Bubble member={t} team={team} size={20} />
+            <span className="min-w-0 flex-1 truncate">{t.name}</span>
+            {on && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
  * The initials on a card. Tap to tick or untick people.
  *
  * The list opens on <body>, not inside the card: the board's columns scroll,

@@ -9,8 +9,9 @@ import {
 import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/toast'
 import { BookViewingModal } from './BookViewingModal'
+import { WhatsAppLink, openWhatsApp, whatsappDigits } from './WhatsAppLink'
 import { LeadDrawer } from './LeadDrawer'
-import { MARKET_META, TYPE_LABELS, intentsOf, stageLabel, type Lead, type LeadMarket, type PipelineClient } from './types'
+import { MARKET_META, TYPE_LABELS, holdLabel, intentsOf, stageLabel, type HoldKind, type Lead, type LeadMarket, type PipelineClient } from './types'
 
 /**
  * Sort — clean the backlog one person at a time.
@@ -412,17 +413,24 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
       if (e.key === 'n') { e.preventDefault(); document.getElementById('sort-note')?.focus(); return }
       if (e.key === 'u' || e.key === 'z') { e.preventDefault(); undoLast(); return }
       if (e.key === 'c') { e.preventDefault(); if (loaded?.lead) setDrawer(true); return }
-      if (e.key === 'l') { e.preventDefault(); void logCall() }
+      if (e.key === 'l') { e.preventDefault(); void logCall(); return }
+      if (e.key === 'w') {
+        e.preventDefault()
+        const phone = loaded?.lead?.whatsapp || loaded?.lead?.phone || current?.phone
+        if (!whatsappDigits(phone)) toast({ title: 'No WhatsApp number', description: 'This client has no full phone number.' })
+        else openWhatsApp(phone)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [booking, drawer, openBooking, decide, skip, back, undoLast, loaded, logCall])
+  }, [booking, drawer, openBooking, decide, skip, back, undoLast, loaded, logCall, current])
 
   // ── Render ─────────────────────────────────────────────────────────────────
   const total = queue?.length ?? 0
   const lead = loaded?.lead ?? null
   const thread = loaded?.thread ?? null
   const meeting = current?.market !== 'LEBANON'
+  const chatPhone = lead?.whatsapp || lead?.phone || current?.phone
 
   const chips: string[] = []
   if (current) {
@@ -477,8 +485,8 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
             </button>
           ))}
         </div>
-        <Link href="/admin/crm" className="hidden min-h-9 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 lg:inline-block">
-          Board
+        <Link href="/admin/crm/following" className="hidden min-h-9 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 lg:inline-block">
+          Following up
         </Link>
       </div>
 
@@ -499,7 +507,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
           </p>
           <div className="flex gap-2">
             <button onClick={() => void loadQueue()} className="min-h-11 rounded-lg border border-slate-200 bg-white px-4 text-sm hover:bg-slate-50">Check again</button>
-            <Link href="/admin/crm" className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm text-white">Go to the board</Link>
+            <Link href="/admin/crm/following" className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm text-white">See who you are following up</Link>
           </div>
         </div>
       ) : (
@@ -538,6 +546,9 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
                       ? <Instagram className="h-4 w-4 text-pink-600" />
                       : current.chat ? <MessageCircle className="h-4 w-4 text-emerald-600" /> : null}
                     <span className="text-xs text-slate-400">{ago(current.lastActivity)}</span>
+                    <WhatsAppLink phone={chatPhone} name={current.name} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700">
+                      <MessageCircle className="h-3.5 w-3.5" /> Open in WhatsApp
+                    </WhatsAppLink>
                     {(lead?.phone || lead?.whatsapp) && (
                       <a href={`tel:${dial(lead.phone || lead.whatsapp)}`} className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 underline">
                         <Phone className="h-3 w-3" /> {dial(lead.phone || lead.whatsapp)}
@@ -729,7 +740,7 @@ function PeopleSort({ switcher }: { switcher: React.ReactNode }) {
               )}
             </div>
             <p className="hidden text-xs leading-relaxed text-slate-400 lg:block">
-              Keys: 1–7 decide · L logged a call · S skip · ← back · R reply · N note · U undo · C client card
+              Keys: 1–7 decide · L logged a call · S skip · ← back · R reply · W WhatsApp · N note · U undo · C client card
             </p>
           </aside>
         </div>
@@ -923,7 +934,7 @@ interface PlannedRow { id: string; name: string; market: LeadMarket; phone: stri
 interface Planned {
   done: Array<{ leadId: string; name: string; market: LeadMarket; label: string; at: string; by: string | null }>
   later: PlannedRow[]
-  hold: Array<PlannedRow & { kind: 'CHECKING' | 'PARKED' }>
+  hold: Array<PlannedRow & { kind: HoldKind }>
 }
 
 /** "Today", "Tomorrow", "Thu 12 Dec". */
@@ -1054,7 +1065,7 @@ function PlannedView({ switcher }: { switcher: React.ReactNode }) {
             {data.hold.map((r) => (
               <PlannedItem key={r.id} id={r.id} name={r.name} market={r.market} phone={r.phone}
                 right={`since ${dayName(r.at)}`}
-                line={`${r.kind === 'PARKED' ? 'Parked' : 'Checking for them'}${r.note ? `: ${r.note}` : ''}`} />
+                line={holdLabel(r.kind, r.note)} />
             ))}
           </ul>
         )
