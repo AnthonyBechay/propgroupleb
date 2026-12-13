@@ -431,8 +431,8 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
         }))
       : undefined,
     investment: Object.values(inv).some((v) => v != null && v !== false && !(Array.isArray(v) && v.length === 0)) ? {
-      expectedROI: inv.expectedROI != null ? `${inv.expectedROI}%` : undefined,
-      rentalYield: inv.rentalYield != null ? `${inv.rentalYield}%` : undefined,
+      expectedROI: inv.expectedROI != null ? `${inv.expectedROI}% (estimate, not guaranteed)` : undefined,
+      expectedRentalYield: inv.rentalYield != null ? `${inv.rentalYield}% a year (estimate, not guaranteed)` : undefined,
       averageRentPerMonth: money(inv.averageRentPerMonth),
       minimumInvestment: money(inv.minInvestment),
       downPayment: inv.downPaymentPercentage != null ? `${inv.downPaymentPercentage}%` : undefined,

@@ -69,7 +69,7 @@ export const PAUSED_BY_TEAM = 'Paused by the team';
 const NOT_SWITCHED_OFF = { OR: [{ aiPausedReason: null }, { aiPausedReason: { not: PAUSED_BY_TEAM } }] };
 /** Tools whose result the model does not need to see before it can finish. */
 const FINISHING_TOOLS = new Set([
-  'send_listings', 'save_client_requirements', 'save_property_offer', 'save_voice_transcripts', 'update_conversation_summary', 'hand_off_to_team', 'flag_ready_client',
+  'send_listings', 'save_client_requirements', 'save_property_offer', 'save_voice_transcripts', 'update_conversation_summary', 'hand_off_to_team', 'flag_ready_client', 'ask_team',
 ]);
 /** How many times a failed reply has been retried, per thread, and the waits between. */
 const retries = new Map<string, number>();
@@ -420,6 +420,12 @@ const TOOLS: ChatTool[] = [
     },
   },
   {
+    name: 'ask_team',
+    description:
+      'Alert the team to a question only a person can answer — legal, residency, visa, tax, ownership rules for foreigners, opening a business or company abroad — when the office\'s answers do not cover it. You stay in the conversation: answer whatever else they asked, and say a colleague will get back to them on this one.',
+    parameters: { type: 'object', properties: { question: { type: 'string', description: 'The question in one line of English, e.g. "Can a foreigner who owns an apartment in Batumi open a business there?"' } }, required: ['question'] },
+  },
+  {
     name: 'hand_off_to_team',
     description:
       'Pass the conversation to a person. Use when the client asks for one, is upset, wants to negotiate or book a viewing, or asks something you cannot answer. Still write a short reply telling them a colleague will message them.',
@@ -651,6 +657,24 @@ export function soundsLikeABot(text: string): string | null {
   return null;
 }
 
+/** Make named corrections to a finished reply, changing nothing else. The original comes back if this fails. */
+async function correctReply(text: string, corrections: string[], expect: ReplyLanguage | null, conversationId: string): Promise<{ text: string; usd: number }> {
+  const guide = expect === 'arabic' ? LEBANESE_ARABIC : expect === 'arabizi' || expect === 'latin' ? LEBANESE_LATIN : '';
+  const session = new ChatSession(
+    `You edit WhatsApp messages written by someone at a real estate office to a client. Make these corrections and change nothing else:\n${corrections.map((c) => `- ${c}`).join('\n')}\nKeep the language, dialect and script of the message, and every name, number, price and answer not mentioned above. It must read like one short, warm text from a person, with at most one question. Output only the message.${guide ? `\n\n${guide}` : ''}`,
+    [],
+    { feature: 'chat-reply', conversationId },
+    chatModelOrder('economy')[0]
+  );
+  try {
+    const result = await session.send([{ role: 'user', parts: [{ text }] }], true);
+    return { text: (result.text || '').trim() || text, usd: session.spent.usd };
+  } catch (err) {
+    logger.warn('Auto-reply: correcting failed, sending as written', { conversationId, error: (err as Error).message });
+    return { text, usd: session.spent.usd };
+  }
+}
+
 /** Make a reply read like a person texting. The original goes out if this fails or comes back no shorter. */
 async function shortenReply(text: string, expect: ReplyLanguage | null, conversationId: string): Promise<{ text: string; usd: number }> {
   const guide = expect === 'arabic' ? LEBANESE_ARABIC : expect === 'arabizi' || expect === 'latin' ? LEBANESE_LATIN : '';
@@ -687,7 +711,7 @@ const NOTE_WORDS = new RegExp(
     "^\\s*(status|update|updated|summary|internal)\\b\\s*[:\\-–]",
     "\\b(looking to|budget up to|bedrooms from|asking for|property type|already on file|budget on file)\\s*:",
     "\\bcrm\\b",
-    "\\b(save_client_requirements|update_conversation_summary|hand_off_to_team|flag_ready_client|search_listings|get_property_details|send_listings)\\b",
+    "\\b(save_client_requirements|update_conversation_summary|hand_off_to_team|flag_ready_client|ask_team|book_call|search_listings|get_property_details|send_listings)\\b",
     "\\[not from the client\\]",
     "\\b(el|l) client\\b",
     "العميل|الزبون",
@@ -698,10 +722,50 @@ const NOTE_WORDS = new RegExp(
 /** The ready-made first message of a click-to-WhatsApp ad, as phones word it in each language. */
 const AD_GREETING = /can i get more info(?:rmation)? on this|i'?d like info on|مزيد من المعلومات حول هذا|quiero más información|plus d'informations sur|daha fazla bilgi/i;
 
+/**
+ * The whole reply when a chat opens with a message WhatsApp would not show us
+ * and no advert explains it. Fixed words, no model: left to write its own, it
+ * answered "I can help with that" to something it could not read, then asked
+ * for budget, needs and full name at once.
+ */
+const HELLO = { plain: 'Hi! This is PropGroup. How can we help?', arabizi: 'Ahla! Ma3ak PropGroup. Kif fina nse3dak?' } as const;
+
+/** Questions about the law, residency, tax or doing business: a person answers these. */
+const TEAM_QUESTION = /\b(?:residency|residence permit|citizenship|passport|visas?|legal(?:ly)?|lawyer|law|tax(?:es)?|i2ame|i2ama|iqama|jensiye|jinsiye|2anoun\w*|qanoun\w*|daribe|dariba|avocat|imp[oô]ts?|titre de s[eé]jour)\b|\b(?:open|start|register|set up)\b.{0,20}\b(?:business|company|shop)\b|\b(?:n|b|y|t)?e?fta7\b.{0,20}\b(?:sh\w*gh?\w*l|she8el|business|sherke|shirke|ma7al)\b|[إا]قامة|جنسية|قانون|ضريب|محامي|فيزا|فتح.{0,20}(?:شغل|شركة|محل|بزنس)/i;
+export const asksTheTeam = (text: string): boolean => TEAM_QUESTION.test(text);
+
+/** A real question or a voice note — not "hi", "ok" or the advert's ready-made greeting. */
+const QUESTION = /[?؟]|\b(?:how|what|when|where|which|who|can|could|is there|do you|price|prices|cost|budget|payment|installments?|plan|yield|roi|rent|combien|quel(?:le)?|comment|prix|2adde\w*|addes?h|adde|kam|shu|shou|chou|sho|kif|wen|ayya|fina|fine|fiye|fiyi|momken|mumkin|se3er|ta2sit)\b|قديش|كم|شو|كيف|وين|سعر|أسعار|تقسيط|ممكن|دفع/i;
+export function isRealQuestion(m: { type: string; body: string }): boolean {
+  if (m.type === 'audio') return true;
+  return m.type === 'text' && !AD_GREETING.test(m.body) && !NOT_RECEIVED.test(m.body) && QUESTION.test(m.body);
+}
+
+/** Says "call" and a time: an offer, unlike the passing mention in a first reply. */
+const CALL_WORD = /\bcall\b|\bappel\b|mukel[ae]me|mkelme|مكالمة|اتصال|كول/i;
+export const offersCall = (text: string): boolean => CALL_WORD.test(text) && /\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(?:am|pm)\b/i.test(text);
+
+const PRICE_WORD = '(?:prices?|values?|capital|2imat|2imet|se3er|as3ar|l 3a2ar|prix|valeur)';
+const RISE_WORD = '(?:rise|rises|rising|increase|increases|grow|grows|growth|go(?:es)? up|going up|appreciat\\w+|ziyed[ae]?|ziyade|byezid|btzid|bitzid|yitla3|byetla3|btetla3|augment\\w+)';
+const PRICE_PROMISE = new RegExp(`\\b${PRICE_WORD}\\b.{0,30}\\b${RISE_WORD}\\b|\\b${RISE_WORD}\\b.{0,30}\\b${PRICE_WORD}\\b|\\bguaranteed\\b.{0,25}\\b(?:return|yield|rent|income|profit)|(?:زيادة|ارتفاع|رح يزيد|بيزيد).{0,20}(?:سعر|قيمة|أسعار)|(?:سعر|قيمة|أسعار).{0,20}(?:بيزيد|رح يزيد|رح ترتفع|بترتفع)`, 'i');
+const YIELD_WORD = /\byields?\b|\broi\b|\breturns?\b|\brendement\b|3a2ed|مردود|عائد/i;
+const HEDGED = /expect|estimat|around|about|approx|up to|not guaranteed|pr[eé]vu|environ|mish madmoun|mutawa22a3|metwa22a3|ta2riban|7awele|متوقع|تقريب|حوالي|مش مضمون/i;
+
+/** What is wrong with how a reply sells, as corrections to make. Empty when it is fine. */
+export function salesProblems(text: string): string[] {
+  const out: string[] = [];
+  // "The price goes up with the finish" is about the units, not the market.
+  const market = text.split(/(?<=[.!?؟])\s+|\n/).filter((x) => !/\b(?:finish|size|view|floor|turnkey|frame|bigger|larger|mse7a|tabe2)\b/i.test(x)).join(' ');
+  if (PRICE_PROMISE.test(market)) out.push('Remove any claim that prices or values will rise, or that a return is guaranteed. Put nothing in its place.');
+  // "~12%" is how it was written the day a client was told they "will get" it.
+  if (YIELD_WORD.test(text) && /\d\s?%/.test(text) && !HEDGED.test(text)) out.push('Call the yield or ROI figure "expected" (an estimate), never something they will get.');
+  return out;
+}
+
 /** A client saying they buy to invest, in the languages they write to us in. */
 const INVEST_WORDS = /invest|rental|rent (?:it )?out|income|\broi\b|yield|return|profit|resale|resell|placement|rentab|استثمار|استثمر|مستثمر|ايجار|إيجار|تأجير|مردود|عائد|ربح|esti?thmar|tejir|ijar|yatırım|\bkira\b|investis/i;
 
-const TOOL_TEXT = /(?:print\(\s*)?(?:default_api\.)?\b(save_client_requirements|update_conversation_summary|hand_off_to_team|flag_ready_client|search_listings|get_property_details|send_listings|save_property_offer|save_voice_transcripts)\s*\(/;
+const TOOL_TEXT = /(?:print\(\s*)?(?:default_api\.)?\b(save_client_requirements|update_conversation_summary|hand_off_to_team|flag_ready_client|ask_team|book_call|search_listings|get_property_details|send_listings|save_property_offer|save_voice_transcripts)\s*\(/;
 
 /**
  * The model sometimes types a tool call out as text instead of making it:
@@ -832,7 +896,7 @@ ${LANGUAGE_RULE[replyStyle]}${thisReply ? `\n- ${thisReply}` : ''}
 What to do:
 - Work out what they need from what you already know, and ask only for what is genuinely missing, one question at a time. Never ask something the ad they came from, their earlier messages or the notes below already answer.
 - Go slowly, like a person who wants to help rather than sell. Answer what they asked, then get to know them: are they buying to live in, to rent out, or as an investment, and roughly what budget? One question per message. Never push a project they did not ask about, and never send several in a row.
-- The next step we want is the free call, not more properties: a 15-minute WhatsApp call where someone from the office explains the options, payment plans and how buying works. Offer it once they are engaged (they ask about payment plans, compare options, ask what you recommend, or ask how to buy or reserve), or whenever they ask to talk. Offer two or three times from the "Free call" list below in a short sentence, and when they pick one, call book_call. If they decline, carry on helping and do not offer it again.
+- The next step we want is the free call, not more properties: a 15-minute WhatsApp call where someone from the office explains the options, payment plans and how buying works. You are told below when to offer it; also offer it whenever they ask to talk or ask how to buy or reserve. Offer two or three times from the "Free call" list below in a short sentence, and when they pick one, call book_call. If they decline, carry on helping and do not offer it again.
 - If they ask for a video or more photos, do not just send the same property again: the team has videos. Say a colleague will send it shortly, and call hand_off_to_team with what they asked for.
 - Each reply is one message and costs money to send. Say everything for this turn in that one reply; never plan a follow-up message.
 - Once you know the country and either a budget, an area or a project, call search_listings and attach the one that fits best with send_listings. Send a second only when they ask for options or to compare. If nothing fits, say so plainly and ask what they could flex on.
@@ -852,6 +916,8 @@ Hard rules:
 - Describe a property only as search_listings or get_property_details returned it — its name, its location and its price exactly as given. If a result is somewhere other than where the client asked, say so; never relabel it to match their request.
 - If a place or project name in a voice note is unclear, or is not one we have stock in, ask the client to confirm it before searching.
 - Only state facts about a property that search_listings or get_property_details returned, that the office's answers below give, or that a colleague has already told this client. Never invent or estimate a price, availability, yield, payment plan, delivery date, distance (to the sea or anything else: only distanceToSea from get_property_details) or legal detail — if it is not there, say a colleague will confirm it.
+- A yield or ROI is an estimate: always call it "expected", never what they "will get". Never say or hint that prices or values will rise, and never call a return guaranteed. In Lebanese say "yield" or "rent", not "3a2ed" or "2imat l 3a2ar".
+- Law, residency, visas, tax, ownership rules, opening a business: answer only from the office's answers below. Otherwise call ask_team and say a colleague will get back to them on that, and still answer the rest of what they asked. This is not a hand-off.
 - Never mention owners, sellers, developers' terms, commission, fees, discounts or anything about how PropGroup is paid. If asked, say a colleague will go through the details.
 - Never negotiate, never confirm a viewing time (the free call is the only thing you book), never ask for ID or payment details.
 - A serious, pleasant buyer (name given, engaged, asking how to reserve, about the contract, a specific unit's availability, a call or a visit, or with a clear budget and timing) is someone the owner wants to close personally: call flag_ready_client once, and keep helping them as usual.
@@ -1207,8 +1273,10 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const profileName = conversation.displayName?.trim() || null;
   const leadNameConfirmed = Boolean(lead?.name && !isPlaceholderName(lead.name) && !(profileName && sameText(lead.name, profileName)));
   const fullName = said.fullName ?? (leadNameConfirmed ? lead?.name ?? null : null);
-  const weSpokeBefore = recent.some((m) => m.direction === 'OUT');
+  // The fixed hello is not yet a first reply: the name is still to be asked.
+  const weSpokeBefore = recent.some((m) => m.direction === 'OUT' && !Object.values<string>(HELLO).includes(m.body.trim()));
   const firstReply = !fullName && !weSpokeBefore;
+  const maxListings = firstReply ? 1 : settings.maxListings;
   const shownName = (lead?.name && !isPlaceholderName(lead.name) ? lead.name : null) || profileName;
   const realFirstName = shownName && /^[\p{L}\p{M}' .-]{2,40}$/u.test(shownName) ? shownName : null;
 
@@ -1245,9 +1313,16 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // "Can I get more info on this?" from an ad, answered with budget, then
   // bedrooms, then features — four questions and nothing to look at — is how
   // ad leads stopped replying. An advert's client gets something concrete first.
+  const cameFromAd = Boolean(adText || fromAd || adGreeting);
   const preferred = preferredCards.length
     ? [
-        (adText || fromAd) && !firstReply
+        // Nothing here may ask a question on a first reply: told to ask the
+        // budget here and the name above, it asked the budget.
+        firstReply
+          ? cameFromAd
+            ? 'They came from the advert without naming a project. Attach only the ONE project below that best matches it (most wanted first) with send_listings. Do not ask their budget or location in this reply.'
+            : 'They have not named a project. Attach one from this list only if it is clearly what they asked for. Do not ask their budget or location in this reply.'
+          : cameFromAd
           ? 'The client has not named a project, but they came from the advert and asked about it. Do not make them answer questions first: in this reply attach the one project from the office\'s preferred list below that best matches the advert (most wanted first) with send_listings, say in a sentence what it offers and its starting price, then ask ONE question — their budget, or whatever is still missing. If they have already ignored a question, do not ask it again: send options instead. Never push one that is clearly over a budget they gave.'
           : 'The client has not named a project. Ask their budget and where they would like to be (one question at a time, skipping whatever you already know). Then recommend from the office\'s preferred list below, most wanted first, choosing those that fit their budget and location — you may attach them with send_listings without searching. If none of them fits, use search_listings instead; never push one that is clearly over their budget.',
         ...preferredCards.map((c, i) => {
@@ -1270,7 +1345,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     ? `The client's name is ${fullName} — use their first name naturally, and do not ask for it again.`
     : firstReply
       ? [
-          'This is your FIRST reply to this client. Answer what they asked in a sentence — if they asked about a project or the advert, attach that one project with send_listings and give its starting price — then ask for their full name, warmly, as a person would. Under 35 words, one question. No other properties, no list of questions. Like: "Hi! Phirosmani starts from $39,520, everything is on the link below. We also do a free 15-min call to go through the options. May I have your name?"',
+          'This is your FIRST reply to this client. Answer what they asked in a sentence — if they asked about a project or the advert, attach that one project with send_listings and give its starting price — then ask for their full name, warmly, as a person would. Their name is the ONLY question in this message: not their budget, not what they are looking for. Under 35 words. No other properties. Like: "Hi! Phirosmani starts from $39,520, everything is on the link below. We also do a free 15-min call to go through the options. May I have your name?"',
           realFirstName
             ? `Their WhatsApp profile says "${realFirstName}". You may greet them with that, but it is not their confirmed full name: still ask for it.`
             : profileName
@@ -1301,6 +1376,14 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     : null;
   const callTakerId = settings.calls.enabled && conversation.channel === 'WHATSAPP' && !firstReply ? await callTaker() : null;
   const callSlots = callTakerId ? await freeCallSlots(callTakerId, { days: 3, perDay: 3 }) : [];
+  // Left to judge when a client was "engaged", it never offered the call: not
+  // even to one who asked about returns, the minimum and renting out. Two real
+  // questions and it is due, once.
+  const callDue =
+    callSlots.length > 0 && !bookedCall &&
+    ordered.filter((m) => m.direction === 'IN' && isRealQuestion(m)).length >= 2 &&
+    !recent.some((m) => m.direction === 'OUT' && offersCall(m.body));
+  const callChoices = callSlots.filter((_, i) => i % 3 !== 1).slice(0, 3).map((t) => describeCallTime(t, callPhone)).join('; ');
   const callRule = bookedCall
     ? `A free call is already booked with this client for ${describeCallTime(bookedCall, callPhone)}. Do not offer another. If they want to move it, offer times from the list below and call book_call with the new one; if they want to cancel, hand off.${callSlots.length ? `\nFree call times (Beirut time; give them as written):\n${callSlots.map((t) => `- ${t.toISOString()} = ${describeCallTime(t, callPhone)}`).join('\n')}` : ''}`
     : callSlots.length
@@ -1310,18 +1393,23 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const context = [
     nameRule,
     callRule,
+    callDue
+      ? 'Offer the free call in THIS reply: first answer what they asked, then, instead of any other question, offer the call with two or three of the times above, written like 11:00. You may go up to 60 words.'
+      : null,
     ad,
     preferred,
     teamSaid.length
       ? `What a colleague has already told this client, newest first. This is the office's word: treat it as fact, it wins over the catalogue where they differ, and if the client asks the same thing again give the same answer in your own words. Never contradict it:\n${teamSaid.map((m) => `- ${m.body.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}`
       : null,
     settings.guidance ? `Keep in mind (from the office):\n${settings.guidance}` : null,
-    knownMarket
+    !knownMarket && firstReply
+      ? 'You do not know yet whether they want property in Lebanon or abroad. Do not ask in this reply: that is for after they give their name.'
+      : knownMarket
       ? `This is about ${knownMarket === 'LEBANON' ? 'Lebanon' : `property abroad (${abroad})`} — do not ask which market unless they bring up the other.`
       : askedMarket
         ? 'You already asked whether they want Lebanon or abroad. Do not ask again. Unless they named one, take it as open to both ("both", "I don\'t mind", or answering something else): search abroad, and Lebanon too if it fits what they said, and show them what you have.'
       : `You do not know yet whether they want property in Lebanon or an investment abroad. Before searching or suggesting anything, ask exactly that, in one short question — in substance: "Are you looking for an investment abroad (${abroad}), or for a property in Lebanon?" (in the client's language style). Do not ask which area of Lebanon until they have chosen Lebanon.`,
-    `Offer at most ${settings.maxListings} propert${settings.maxListings === 1 ? 'y' : 'ies'} in one reply.`,
+    `Offer at most ${maxListings} propert${maxListings === 1 ? 'y' : 'ies'} in one reply${maxListings === 1 ? ' — so write "the link", never "links"' : ''}.`,
     office.address
       ? `If they ask where you are, for the address, or to visit or meet: the office is ${office.name || 'PropGroup'}, ${office.address}.${office.mapsUrl ? ` Map: ${office.mapsUrl}` : ''} Give the map link exactly as it is.`
       : null,
@@ -1348,6 +1436,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   let toSend: string[] = [];
   let handoff = false;
   let readyReason = '';
+  let teamQuestion = '';
   let pendingCall: { at: Date; note: string } | null = null;
   let reply = '';
 
@@ -1361,8 +1450,8 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // The first reply only greets and asks the name, so it needs neither the
   // stronger model nor the catalogue: an advert's opening line used to take
   // 17 s on the strong model, searching for listings that were then held back.
-  const order = chatModelOrder(simple || firstReply ? 'economy' : settings.modelTier);
-  const FIRST_REPLY_TOOLS = new Set(['save_client_requirements', 'save_property_offer', 'send_listings', 'get_property_details']);
+  const order = chatModelOrder((simple && !callDue) || firstReply ? 'economy' : settings.modelTier);
+  const FIRST_REPLY_TOOLS = new Set(['save_client_requirements', 'save_property_offer', 'send_listings', 'get_property_details', 'ask_team']);
   const tools = (firstReply ? TOOLS.filter((t) => FIRST_REPLY_TOOLS.has(t.name)) : TOOLS).filter((t) => t.name !== 'book_call' || callSlots.length > 0 || bookedCall);
   const sessions: ChatSession[] = [];
   let toolLog: string[] = [];
@@ -1377,7 +1466,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     // It typed the properties instead of attaching them: attach them anyway.
     const typed = clean.refs.filter((r) => offered.has(r));
     if (typed.length) {
-      toSend = [...new Set([...toSend, ...typed])].slice(0, settings.maxListings);
+      toSend = [...new Set([...toSend, ...typed])].slice(0, maxListings);
       toolLog.push(`send-typed(${typed.join(' ')})`);
     }
     if (clean.summary) {
@@ -1387,7 +1476,11 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     return clean.text;
   };
   const aiStarted = Date.now();
-  for (let step = 0; ; step++) {
+  const fixedHello =
+    Boolean(trace.openingUnreadable) && !adText && !fromAd && !recent.some((m) => m.direction === 'OUT') &&
+    ordered.filter((m) => unansweredIds.has(m.id)).every((m) => NOT_RECEIVED.test(m.body));
+  if (fixedHello) reply = settings.replyStyle === 'latin_always' ? HELLO.arabizi : HELLO.plain;
+  for (let step = 0; !fixedHello; step++) {
     const model = order[step];
     const lastChance = step === order.length - 1;
     // Skip a model that failed minutes ago — unless it is the last one left.
@@ -1396,6 +1489,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     toSend = [];
     handoff = false;
     pendingCall = null;
+    teamQuestion = '';
     reply = '';
     toolLog = [];
     turns = 0;
@@ -1466,7 +1560,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
         const refs: string[] = (Array.isArray(args.refs) ? args.refs : [])
           .map((r: unknown) => String(r).toUpperCase())
           .filter((r: string) => offered.has(r));
-        toSend = [...new Set(refs)].slice(0, settings.maxListings);
+        toSend = [...new Set(refs)].slice(0, maxListings);
         response = { queued: toSend };
         toolLog.push(`send(${toSend.join(' ') || 'none'})`);
       } else if (call.name === 'save_client_requirements') {
@@ -1526,6 +1620,9 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       } else if (call.name === 'flag_ready_client') {
         toolLog.push('ready');
         readyReason = typeof args.reason === 'string' ? args.reason.trim().slice(0, 300) : '';
+      } else if (call.name === 'ask_team') {
+        toolLog.push('ask-team');
+        teamQuestion = typeof args.question === 'string' ? args.question.trim().slice(0, 300) : '';
       } else if (call.name === 'hand_off_to_team') {
         toolLog.push('handoff');
         handoff = true;
@@ -1575,7 +1672,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const spent = () => sessions.reduce((sum, x) => sum + x.spent.usd, 0);
   const lastSession = sessions[sessions.length - 1];
   Object.assign(trace, {
-    model: lastSession?.modelId ?? 'claude-fallback',
+    model: lastSession?.modelId ?? (fixedHello ? 'fixed-hello' : 'claude-fallback'),
     ...(sessions.length > 1 ? { modelsTried: sessions.length } : {}),
     turns,
     tools: toolLog.join(' ') || undefined,
@@ -1597,7 +1694,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     const typed = removeTypedListings(reply, allowedUrls);
     if (typed.text !== reply) {
       const attach = typed.refs.filter((r) => offered.has(r));
-      toSend = [...new Set([...toSend, ...attach])].slice(0, settings.maxListings);
+      toSend = [...new Set([...toSend, ...attach])].slice(0, maxListings);
       Object.assign(trace, { typedListingsRemoved: typed.refs.join(' ') || undefined, linksRemoved: typed.links || undefined });
       reply = typed.text;
     }
@@ -1636,6 +1733,29 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       reply = short.text;
     }
     trace.usd = (Number(trace.usd ?? 0) + short.usd).toFixed(4);
+  }
+
+  // How it sells, checked in code: the prompt said all of this and a client was
+  // still promised rising prices, and never offered the call. Runs last, so
+  // shortening cannot drop the offer again.
+  if (!fixedHello) {
+    const needsOffer = (text: string) => callDue && !handoff && !pendingCall && !offersCall(text);
+    const wrong = (text: string) => [
+      ...salesProblems(text),
+      ...(needsOffer(text)
+        ? [`End by offering our free 15-minute WhatsApp call to go through the options, with two or three of these times, written like 11:00: ${callChoices}. Remove any other question.`]
+        : []),
+    ];
+    const before = wrong(reply);
+    if (before.length) {
+      const fixed = await correctReply(reply, before, language.expect, conversationId);
+      const after = wrong(fixed.text);
+      const ok = after.length < before.length && fixed.text.length < 700 && !languageProblem(fixed.text, language.expect, [lead?.name, profileName, fullName]);
+      if (ok) reply = fixed.text;
+      trace.corrected = ok ? `${before.length - after.length} of ${before.length}` : 'failed';
+      trace.usd = (Number(trace.usd ?? 0) + fixed.usd).toFixed(4);
+    }
+    if (callDue) trace.callOffered = offersCall(reply);
   }
 
   // The last gate. Holding back leaves the client waiting, so somebody is told;
@@ -1695,6 +1815,27 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const message = [reply, ...cards.map(cardCaption)].join('\n\n');
   const photo = cards.find((c) => c.image)?.image ?? undefined;
   await sendReply(conversationId, message, 'AI', message.length <= CAPTION_LIMIT ? photo : undefined);
+
+  // A question for a person. The tool is the model's call; the words are checked
+  // too, because a colleague was once promised and nobody was told. The
+  // assistant is not paused: it can still help with everything else.
+  const askedNow = [unansweredText, ...heard].join(' ');
+  const officeAnswers = settings.knowledge.some((k) => asksTheTeam(k.question));
+  if (!handoff && (teamQuestion || (asksTheTeam(askedNow) && !officeAnswers))) {
+    trace.askedTeam = teamQuestion || preview(askedNow);
+    const { notifyTeam } = await import('./push.service.js');
+    const { validAssignees } = await import('./assignment.service.js');
+    const alert = {
+      title: `Question for you: ${lead?.name || fullName || conversation.displayName || 'a client'}`,
+      body: teamQuestion || askedNow.slice(0, 300),
+      url: `/admin/inbox?c=${conversationId}`,
+      tag: `question-${conversationId}`,
+      kind: 'needs_you' as const,
+    };
+    const to = await validAssignees(settings.closers);
+    if (to.length) await Promise.all(to.map((userId) => notifyTeam(alert, { userId })));
+    else await notifyTeam(alert);
+  }
 
   // The client picked a time and has now been told: book it and tell whoever takes it.
   if (pendingCall) {
