@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import 'leaflet/dist/leaflet.css'
-import type { Circle, LayerGroup, Map as LeafletMap, Marker, Polygon, TileLayer } from 'leaflet'
+import type { Circle, LayerGroup, Map as LeafletMap, Marker, Point, Polygon } from 'leaflet'
 import {
   AlertTriangle, ArrowLeft, Building2, Check, ChevronDown, ChevronLeft, Lightbulb, List, LocateFixed,
   Maximize2, Minimize2, Pause, Play, Ruler, Search, Settings2, SkipBack, SkipForward, X,
@@ -28,6 +28,11 @@ const VERDICT_ORDER: Verdict[] = ['strong', 'selective', 'caution', 'avoid']
 
 type Mode = 'browse' | 'measure' | 'centre'
 
+/** Project pins closer than this on screen are drawn as one bubble… */
+const CLUSTER_PX = 46
+/** …until this zoom, where every project gets its own pin. */
+const UNGROUP_AT = 17
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
 const shortName = (r: CityRegion) => r.name.split(' — ')[0].split(' – ')[0]
 
@@ -50,6 +55,10 @@ function labelHtml(name: string, size: number, dark: boolean): string {
   return `<span style="position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:650 ${size}px/1 system-ui,sans-serif;color:${ink};text-shadow:0 0 3px ${halo},0 0 3px ${halo},0 0 3px ${halo},0 0 4px ${halo};pointer-events:none">${esc(name)}</span>`
 }
 
+function bubbleHtml(n: number, size: number): string {
+  return `<span style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:50%;background:${PROJECT_COLOUR};color:#fff;border:3px solid #fff;box-shadow:0 0 0 5px rgba(194,65,12,.22),0 2px 8px rgba(15,23,42,.35);cursor:pointer"><b style="font:700 ${size > 40 ? 16 : 14}px/1 system-ui,sans-serif">${n}</b><span style="font:700 8px/1 system-ui,sans-serif;opacity:.85;margin-top:2px;letter-spacing:.04em">PG</span></span>`
+}
+
 /** Middle of an outline — where its name is written. */
 function middle(outline: LatLng[]): LatLng {
   return [
@@ -68,7 +77,7 @@ export function CityMapView({ city }: { city: CityMap }) {
   const holder = useRef<HTMLDivElement>(null)
   const map = useRef<LeafletMap | null>(null)
   const leaflet = useRef<typeof import('leaflet') | null>(null)
-  const tiles = useRef<TileLayer | null>(null)
+  const tiles = useRef<LayerGroup | null>(null)
   const shapes = useRef(new Map<string, Polygon>())
   const labels = useRef(new Map<string, Marker>())
   const groups = useRef(new Map<LayerKey, LayerGroup>())
@@ -169,8 +178,10 @@ export function CityMapView({ city }: { city: CityMap }) {
 
   const flyTo = (at: LatLng, zoom = 15) => map.current?.flyTo(at, Math.max(map.current.getZoom(), zoom), { duration: 0.6 })
   const openPin = (key: string, at: LatLng) => {
-    flyTo(at)
-    window.setTimeout(() => pins.current.get(key)?.openPopup(), 650)
+    const project = key.startsWith('project:')
+    flyTo(at, project ? UNGROUP_AT : 15)
+    // After the fly, and after the projects have regrouped for the new zoom.
+    window.setTimeout(() => pins.current.get(key)?.openPopup(), 800)
   }
   const wholeCity = () => { setSelected(null); map.current?.flyTo(city.centre, city.zoom, { duration: 0.6 }) }
 
@@ -187,6 +198,12 @@ export function CityMapView({ city }: { city: CityMap }) {
       map.current = created
       L.control.zoom({ position: 'bottomright' }).addTo(created)
       L.control.scale({ position: 'bottomright', imperial: false }).addTo(created)
+      // Area names sit above the pins (markers are 600), under tooltips and
+      // popups, and never catch a click — so a pin is never hidden by one
+      // and a name is never hidden by a pin.
+      const names = created.createPane('area-names')
+      names.style.zIndex = '620'
+      names.style.pointerEvents = 'none'
 
       created.on('click', (e) => {
         const at: LatLng = [e.latlng.lat, e.latlng.lng]
@@ -208,7 +225,7 @@ export function CityMapView({ city }: { city: CityMap }) {
         shape.on('mouseout', () => setHovered((h) => (h === r.id ? null : h)))
         shape.bindTooltip('', { sticky: true, direction: 'top', offset: [0, -8], opacity: 0.95 })
         shapes.current.set(r.id, shape)
-        labels.current.set(r.id, L.marker(middle(r.outline), { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '' }) }))
+        labels.current.set(r.id, L.marker(middle(r.outline), { pane: 'area-names', interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '' }) }))
       }
 
       for (const kind of LAYERS) groups.current.set(kind, L.layerGroup())
@@ -254,9 +271,17 @@ export function CityMapView({ city }: { city: CityMap }) {
     if (!ready || !L || !map.current) return
     const b = BASE_MAPS[settings.base]
     tiles.current?.remove()
-    tiles.current = L.tileLayer(b.url, { maxZoom: b.maxZoom, attribution: b.attribution, ...(b.subdomains ? { subdomains: b.subdomains } : {}) })
-      .addTo(map.current)
-    tiles.current.bringToBack()
+    const opts = { maxZoom: 19, maxNativeZoom: b.nativeZoom, attribution: b.attribution }
+    const background = L.tileLayer(b.url, opts)
+    tiles.current = L.layerGroup([background]).addTo(map.current)
+    background.bringToBack()
+    // Names go above the areas' fill, so they stay readable through it.
+    if (b.labelsUrl) {
+      const pane = map.current.getPane('basemap-labels') ?? map.current.createPane('basemap-labels')
+      pane.style.zIndex = '450'
+      pane.style.pointerEvents = 'none'
+      L.tileLayer(b.labelsUrl, { maxZoom: 19, maxNativeZoom: b.nativeZoom, pane: 'basemap-labels' }).addTo(tiles.current)
+    }
   }, [ready, settings.base])
 
   // ── Areas: shape, colour, name, visibility ───────────────────────────────
@@ -425,30 +450,78 @@ export function CityMapView({ city }: { city: CityMap }) {
     if (el) el.style.cursor = mode === 'browse' ? '' : 'crosshair'
   }, [mode])
 
-  // ── Our projects ─────────────────────────────────────────────────────────
+  // ── Our projects, grouped where they crowd ───────────────────────────────
+  // Pins closer than CLUSTER_PX on screen become one numbered bubble; a click
+  // zooms in until they come apart. Regrouped on every zoom.
   useEffect(() => {
     const L = leaflet.current
+    const m0 = map.current
     const group = groups.current.get('projects')
-    if (!ready || !L || !group) return
-    group.clearLayers()
-    for (const p of projects) {
-      const at = coordsOf(p)
-      if (!at) continue
+    if (!ready || !L || !m0 || !group) return
+    const placed = projects.flatMap((p) => { const at = coordsOf(p); return at ? [{ p, at }] : [] })
+
+    const popupOf = (p: OurProject) => {
       const r = live.regions.find((x) => x.id === regionOf(live, p))
-      const m = L.marker(at, {
-        icon: L.divIcon({ html: pinHtml('projects'), className: '', iconSize: [32, 26], iconAnchor: [16, 13] }),
-        title: p.title,
-        zIndexOffset: 500,
-      }).bindPopup(
-        `<div style="max-width:250px"><div style="font:600 10px system-ui;letter-spacing:.05em;text-transform:uppercase;color:${PROJECT_COLOUR}">Our project${p.ref ? ` · ${esc(p.ref)}` : ''}</div>` +
+      return `<div style="max-width:250px"><div style="font:600 10px system-ui;letter-spacing:.05em;text-transform:uppercase;color:${PROJECT_COLOUR}">Our project${p.ref ? ` · ${esc(p.ref)}` : ''}</div>` +
         `<div style="font:600 14px/1.3 system-ui;color:#0f172a;margin:2px 0 6px">${esc(p.title)}</div>` +
         (r ? `<div style="font:12px system-ui;color:#475569;margin-bottom:8px">${esc(r.name)} · <b style="color:${VERDICT_COLOUR[r.verdict]}">${SHORT_VERDICT[r.verdict]}</b></div>` : '') +
         (settings.clientMode ? '' : `<a href="/admin/buildings/${encodeURIComponent(p.id)}" style="font:600 13px system-ui;color:${PROJECT_COLOUR}">Open the property →</a>`) +
-        `</div>`,
-      )
-      m.addTo(group)
-      pins.current.set(`project:${p.id}`, m)
+        `</div>`
     }
+    const listOf = (items: { p: OurProject }[], links: boolean) =>
+      `<div style="max-width:260px"><div style="font:600 10px system-ui;letter-spacing:.05em;text-transform:uppercase;color:${PROJECT_COLOUR};margin-bottom:4px">${items.length} of our projects</div>` +
+      items.slice(0, 8).map(({ p }) => `<div style="font:13px/1.5 system-ui;color:#0f172a">` +
+        (links && !settings.clientMode ? `<a href="/admin/buildings/${encodeURIComponent(p.id)}" style="color:#0f172a">${esc(p.title)}</a>` : esc(p.title)) +
+        (p.ref ? ` <span style="font:11px ui-monospace,monospace;color:#64748b">${esc(p.ref)}</span>` : '') + `</div>`).join('') +
+      (items.length > 8 ? `<div style="font:12px system-ui;color:#64748b">and ${items.length - 8} more</div>` : '') + `</div>`
+
+    const draw = () => {
+      group.clearLayers()
+      for (const k of [...pins.current.keys()]) if (k.startsWith('project:')) pins.current.delete(k)
+      const zoom = m0.getZoom()
+      const clusters: { pt: Point; items: typeof placed }[] = []
+      for (const it of placed) {
+        const pt = m0.project(it.at, zoom)
+        const near = zoom < UNGROUP_AT ? clusters.find((c) => c.pt.distanceTo(pt) < CLUSTER_PX) : undefined
+        if (near) near.items.push(it)
+        else clusters.push({ pt, items: [it] })
+      }
+      for (const c of clusters) {
+        if (c.items.length === 1) {
+          const { p, at } = c.items[0]
+          const m = L.marker(at, {
+            icon: L.divIcon({ html: pinHtml('projects'), className: '', iconSize: [32, 26], iconAnchor: [16, 13] }),
+            title: p.title,
+            zIndexOffset: 500,
+          }).bindPopup(popupOf(p))
+          m.addTo(group)
+          pins.current.set(`project:${p.id}`, m)
+          continue
+        }
+        const bounds = L.latLngBounds(c.items.map((i) => i.at))
+        const n = c.items.length
+        const size = n < 5 ? 36 : n < 10 ? 42 : 48
+        const m = L.marker(bounds.getCenter(), {
+          icon: L.divIcon({ html: bubbleHtml(n, size), className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
+          zIndexOffset: 600,
+          keyboard: true,
+          title: `${n} projects — click to zoom in`,
+        })
+        m.bindTooltip(listOf(c.items, false), { direction: 'top', offset: [0, -size / 2], opacity: 0.97 })
+        m.on('click', () => {
+          // Several projects on one spot never come apart: list them instead.
+          const span = m0.project(bounds.getNorthEast(), UNGROUP_AT).distanceTo(m0.project(bounds.getSouthWest(), UNGROUP_AT))
+          if (span < CLUSTER_PX / 2) { m.closeTooltip(); L.popup().setLatLng(bounds.getCenter()).setContent(listOf(c.items, true)).openOn(m0) }
+          else m0.flyToBounds(bounds, { ...padding(), maxZoom: UNGROUP_AT, duration: 0.6 })
+        })
+        m.addTo(group)
+        for (const { p } of c.items) pins.current.set(`project:${p.id}`, m)
+      }
+    }
+    draw()
+    m0.on('zoomend', draw)
+    return () => { m0.off('zoomend', draw) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, live, projects, settings.clientMode])
 
   // ── Layer switches ───────────────────────────────────────────────────────

@@ -56,32 +56,47 @@ export const DEFAULT_SETTINGS: MapSettings = {
   regions: {},
 }
 
-export const BASE_MAPS: Record<BaseMap, { label: string; url: string; attribution: string; maxZoom: number; subdomains?: string }> = {
+export interface BaseMapSpec {
+  label: string
+  url: string
+  /** Street and place names drawn on top, for backgrounds that ship them apart. */
+  labelsUrl?: string
+  attribution: string
+  /** Deepest zoom the server has tiles for; deeper zooms enlarge those. */
+  nativeZoom: number
+}
+
+/**
+ * Every background here works with no API key. (CARTO's light/dark tiles were
+ * used first and now answer "API key required" on every tile.)
+ */
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services'
+export const BASE_MAPS: Record<BaseMap, BaseMapSpec> = {
   light: {
     label: 'Light',
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
-    maxZoom: 19,
-    subdomains: 'abcd',
+    url: `${ESRI}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`,
+    labelsUrl: `${ESRI}/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`,
+    attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+    nativeZoom: 16,
   },
   streets: {
     label: 'Streets',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
-    maxZoom: 19,
+    nativeZoom: 19,
   },
   satellite: {
     label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
     attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics',
-    maxZoom: 19,
+    nativeZoom: 19,
   },
   dark: {
     label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
-    maxZoom: 19,
-    subdomains: 'abcd',
+    url: `${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`,
+    labelsUrl: `${ESRI}/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`,
+    attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+    nativeZoom: 16,
   },
 }
 
