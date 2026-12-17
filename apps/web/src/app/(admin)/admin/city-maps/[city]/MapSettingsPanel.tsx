@@ -21,8 +21,9 @@ export const layerLabel = (k: LayerKey) => (k === 'projects' ? 'Our projects' : 
 const RING_CHOICES = [0.5, 1, 2, 3, 5, 10]
 
 export function MapSettingsPanel({
-  city, settings, update, setRegion, editing, onEdit, onPickCentre, pickingCentre, onClose, counts, onReset,
+  city, settings, update, setRegion, editing, onEdit, onPickCentre, pickingCentre, onClose, counts, onReset, saveState,
 }: {
+  saveState: 'saved' | 'saving' | 'failed' | 'offline'
   city: CityMap
   settings: MapSettings
   update: (patch: Partial<MapSettings>) => void
@@ -55,7 +56,9 @@ export function MapSettingsPanel({
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Map settings</h2>
-          <p className="text-xs text-slate-500">Saved on this device only. The city file is untouched.</p>
+          <p className="text-xs text-slate-500">
+            {saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Not saved yet — will retry on the next change.' : saveState === 'offline' ? 'Could not reach the server: kept on this device for now.' : 'Saved for the whole team. Opens the same next time.'}
+          </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close settings" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
           <X className="h-4 w-4" />
@@ -157,7 +160,7 @@ export function MapSettingsPanel({
         </Section>
 
         {/* ── Areas ─────────────────────────────────────────────────── */}
-        <Section title="Areas" hint="Hide one, change its colour or verdict, or drag its outline. Try a scenario for a client, then reset.">
+        <Section title="Areas" hint="Hide one, change its colour or verdict, or drag its outline. Saved for everyone; reset an area to go back to the city file.">
           <ul className="space-y-1">
             {city.regions.map((base) => {
               const o = settings.regions[base.id] ?? {}

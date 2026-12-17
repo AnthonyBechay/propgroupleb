@@ -16,7 +16,7 @@ import {
   type CityMap, type CityRegion, type LatLng, type OurProject, type Verdict, type ZoneType,
 } from '@/lib/city-maps'
 import {
-  BASE_MAPS, DEFAULT_SETTINGS, LAYERS, loadSettings, saveSettings,
+  BASE_MAPS, DEFAULT_SETTINGS, LAYERS, loadLocal, loadSaved, saveLocal, storeSaved,
   type LayerKey, type MapSettings, type RegionOverride,
 } from './map-settings'
 import { MapSettingsPanel, PLAIN_COLOUR, PROJECT_COLOUR, SHORT_VERDICT, layerColour } from './MapSettingsPanel'
@@ -85,11 +85,67 @@ export function CityMapView({ city }: { city: CityMap }) {
   const overlay = useRef<{ rings: LayerGroup; measure: LayerGroup; handles: LayerGroup } | null>(null)
   const [ready, setReady] = useState(false)
 
-  // ── Settings (this browser only) ─────────────────────────────────────────
+  // ── Settings: saved in the database, shared by the team ─────────────────
+  // Opens on this browser's copy at once, then on what the database holds.
+  // Every change is saved a moment after the last one; a pending save is sent
+  // straight away if the tab is hidden or closed.
   const [settings, setSettings] = useState<MapSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
-  useEffect(() => { setSettings(loadSettings(city.slug)); setLoaded(true) }, [city.slug])
-  useEffect(() => { if (loaded) saveSettings(city.slug, settings) }, [loaded, city.slug, settings])
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'offline'>('saved')
+  const pending = useRef<MapSettings | null>(null)
+  const skipNextSave = useRef(true)
+  useEffect(() => {
+    let alive = true
+    const local = loadLocal(city.slug)
+    if (local) setSettings(local)
+    loadSaved(city.slug)
+      .then((saved) => {
+        if (!alive) return
+        if (saved) { skipNextSave.current = true; setSettings(saved) }
+        // Nothing in the database yet: what this browser had becomes the team's.
+        else if (local) skipNextSave.current = false
+        setLoaded(true)
+      })
+      .catch(() => { if (alive) { setSaveState('offline'); setLoaded(true) } })
+    return () => { alive = false }
+  }, [city.slug])
+
+  const flush = useCallback(async (keepalive = false) => {
+    const s = pending.current
+    if (!s) return
+    pending.current = null
+    setSaveState('saving')
+    try {
+      await storeSaved(city.slug, s, keepalive)
+      setSaveState(pending.current ? 'saving' : 'saved')
+    } catch {
+      pending.current = pending.current ?? s
+      setSaveState('failed')
+    }
+  }, [city.slug])
+
+  useEffect(() => {
+    if (!loaded) return
+    saveLocal(city.slug, settings)
+    if (skipNextSave.current) { skipNextSave.current = false; return }
+    pending.current = settings
+    setSaveState('saving')
+    const t = window.setTimeout(() => { void flush() }, 900)
+    return () => window.clearTimeout(t)
+  }, [loaded, city.slug, settings, flush])
+
+  useEffect(() => {
+    const now = () => { if (pending.current) void flush(true) }
+    const onHide = () => { if (document.visibilityState === 'hidden') now() }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', now)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', now)
+      now() // leaving the page inside the app
+    }
+  }, [flush])
+
   const update = useCallback((patch: Partial<MapSettings>) => setSettings((s) => ({ ...s, ...patch })), [])
   const setRegion = useCallback((id: string, patch: RegionOverride | null) => setSettings((s) => {
     const regions = { ...s.regions }
@@ -662,6 +718,20 @@ export function CityMapView({ city }: { city: CityMap }) {
           )}
         </div>
 
+        {!touring && saveState !== 'saved' && (
+          <button
+            type="button"
+            onClick={() => { if (saveState === 'failed') void flush() }}
+            disabled={saveState !== 'failed'}
+            title={saveState === 'offline' ? 'Could not load the saved map. Changes are kept on this device until it can be reached.' : undefined}
+            className={cn(float, 'pointer-events-auto inline-flex h-11 items-center gap-2 px-3 text-xs font-medium',
+              saveState === 'failed' ? 'text-red-700 hover:bg-red-50' : saveState === 'offline' ? 'text-amber-700' : 'text-slate-500')}
+          >
+            <span className={cn('h-2 w-2 rounded-full', saveState === 'failed' ? 'bg-red-600' : saveState === 'offline' ? 'bg-amber-500' : 'animate-pulse bg-slate-400')} />
+            {saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Not saved — retry' : 'Saved map not loaded'}
+          </button>
+        )}
+
         {!touring && (
           <>
             <div className={cn(float, 'pointer-events-auto relative order-last w-full sm:order-none sm:w-72')}>
@@ -890,6 +960,7 @@ export function CityMapView({ city }: { city: CityMap }) {
             onPickCentre={() => setMode((m) => (m === 'centre' ? 'browse' : 'centre'))}
             pickingCentre={mode === 'centre'}
             onClose={() => setSettingsOpen(false)}
+            saveState={saveState}
             counts={counts}
             onReset={() => { setEditing(null); setSettings(DEFAULT_SETTINGS) }}
           />

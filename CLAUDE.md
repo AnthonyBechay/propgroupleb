@@ -1091,3 +1091,23 @@ iPhone receives them only from the Home Screen app (iOS 16.4+).
   100dvh for the keyboard.
 - **Messages being sent live in `pending`, apart from the thread**, so a poll cannot
   wipe them. A failed one stays on screen with Try again.
+
+## City maps (`/admin/city-maps/<city>`)
+
+"Understand Batumi" and any later city. The city itself (areas, notes,
+landmarks) is a data file, `apps/web/src/lib/city-maps/<city>.ts`. The page is
+full-screen: `AdminLayoutClient` draws no sidebar or header for it.
+
+**What the team changes on the map is saved in the database**: an area's
+verdict, type, colour, hidden or not, its reshaped outline, and the look
+(background, colouring, layers, rings, client view). One shared record per
+city, SystemSetting `city_map_<slug>`, through `GET`/`PUT /api/city-maps/:slug`
+(`routes/city-maps.ts`, `requireCrm`). The page saves ~1 s after the last
+change and at once when the tab is hidden; the browser keeps a copy in
+`localStorage` for a first paint and for when the API can't be reached. Only a
+change to the areas is audit-logged (`UPDATE_CITY_MAP`), not every slider move.
+The data file is never changed by any of this: a reshaped outline meant to be
+permanent is copied out ("Copy edited outlines") and pasted into it.
+
+Backgrounds must work with no API key (Esri canvas/imagery, OpenStreetMap).
+CARTO's basemaps were tried and now answer "API key required" on every tile.

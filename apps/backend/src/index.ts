@@ -31,6 +31,7 @@ import { touchPropertyAfterEdit } from './middleware/touch-listings.js';
 import { adoptMediaAfterEdit } from './middleware/adopt-media.js';
 import listingRoutes from './routes/listings.js';
 import fxRateRoutes from './routes/fx-rates.js';
+import cityMapRoutes from './routes/city-maps.js';
 import userRoutes from './routes/users.js';
 import favoriteRoutes from './routes/favorites.js';
 import inquiryRoutes from './routes/inquiries.js';
@@ -436,6 +437,7 @@ app.use('/api/crm', crmRoutes);
 app.use('/api/webhooks', webhookRoutes);
 
 app.use('/api/fx-rates', fxRateRoutes);
+app.use('/api/city-maps', cityMapRoutes);
 app.use('/api/markets', marketRoutes);
 app.use('/api/viewing-agreements', viewingAgreementRoutes);
 

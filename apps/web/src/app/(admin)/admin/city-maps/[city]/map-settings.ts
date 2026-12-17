@@ -1,12 +1,14 @@
 import type { LatLng, PointKind, Verdict, ZoneType } from '@/lib/city-maps'
+import { API_URL } from '@/lib/api/use-admin-data'
 
 /**
- * How one person likes the city map to look, kept in this browser only.
+ * The team's changes to a city map: verdicts, types, colours, hidden areas,
+ * reshaped outlines, and how the map is drawn.
  *
- * Nothing here changes the city's data file: a verdict changed or an outline
- * dragged for a client meeting is a what-if on this screen. An outline worth
- * keeping is copied out ("Copy edited outlines") and pasted into
- * `lib/city-maps/<city>.ts` by hand.
+ * Saved in the database (`/api/city-maps/:slug`, one shared record per city),
+ * so the map opens the same the next day and on any device. This browser keeps
+ * a copy too, for a first paint before the API answers and for when it can't.
+ * The city's data file (`lib/city-maps/<city>.ts`) is never changed by this.
  */
 
 export type LayerKey = PointKind | 'projects'
@@ -102,24 +104,48 @@ export const BASE_MAPS: Record<BaseMap, BaseMapSpec> = {
 
 const key = (slug: string) => `pg-city-map:${slug}:v1`
 
-export function loadSettings(slug: string): MapSettings {
-  try {
-    const raw = window.localStorage.getItem(key(slug))
-    if (!raw) return DEFAULT_SETTINGS
-    const saved = JSON.parse(raw) as Partial<MapSettings>
-    // Merge field by field, so a setting added later gets its default.
-    return {
-      ...DEFAULT_SETTINGS,
-      ...saved,
-      layers: { ...DEFAULT_SETTINGS.layers, ...(saved.layers ?? {}) },
-      rings: { ...DEFAULT_SETTINGS.rings, ...(saved.rings ?? {}) },
-      regions: saved.regions ?? {},
-    }
-  } catch {
-    return DEFAULT_SETTINGS
+/** Merge field by field, so a setting added later gets its default. */
+export function withDefaults(saved: Partial<MapSettings>): MapSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    layers: { ...DEFAULT_SETTINGS.layers, ...(saved.layers ?? {}) },
+    rings: { ...DEFAULT_SETTINGS.rings, ...(saved.rings ?? {}) },
+    regions: saved.regions ?? {},
   }
 }
 
-export function saveSettings(slug: string, s: MapSettings) {
+/** This browser's copy, or null if it has none. */
+export function loadLocal(slug: string): MapSettings | null {
+  try {
+    const raw = window.localStorage.getItem(key(slug))
+    return raw ? withDefaults(JSON.parse(raw) as Partial<MapSettings>) : null
+  } catch {
+    return null
+  }
+}
+
+export function saveLocal(slug: string, s: MapSettings) {
   try { window.localStorage.setItem(key(slug), JSON.stringify(s)) } catch { /* private mode: keep it in memory */ }
+}
+
+/** The saved map, or null when nobody has changed this city yet. Throws if the API can't be reached. */
+export async function loadSaved(slug: string): Promise<MapSettings | null> {
+  const res = await fetch(`${API_URL}/api/city-maps/${encodeURIComponent(slug)}`, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const body = await res.json()
+  const saved = body.data?.settings as Partial<MapSettings> | undefined
+  return saved ? withDefaults(saved) : null
+}
+
+/** `keepalive` lets a save started as the tab closes still reach the API. */
+export async function storeSaved(slug: string, s: MapSettings, keepalive = false): Promise<void> {
+  const res = await fetch(`${API_URL}/api/city-maps/${encodeURIComponent(slug)}`, {
+    method: 'PUT',
+    credentials: 'include',
+    keepalive,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ settings: s }),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
 }
