@@ -72,6 +72,12 @@ export function AdminLayoutClient({ children }: { children: React.ReactNode }) {
     )
   }
 
+  // Full-screen pages: the city maps are shown to clients across a desk, so
+  // they take the whole window and carry their own way back to the menu.
+  if (pathname?.startsWith('/admin/city-maps/')) {
+    return <div className="fixed inset-0 bg-slate-100">{children}</div>
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
