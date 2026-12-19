@@ -1707,6 +1707,9 @@ model Lead {
   // Viewing agreements this client signed in front of an agent.
   viewingAgreements ViewingAgreement[]
 
+  // Personalised PDFs put together for this client.
+  clientDocuments ClientDocument[]
+
   // Their entry in the company's Google Contacts.
   googleContact GoogleContactLink?
 
@@ -2400,4 +2403,32 @@ model ViewingAgreement {
   @@index([signedAt])
   @@index([status])
   @@map("viewing_agreements")
+}
+
+/// A PDF put together for one client from any properties, either market
+/// (Admin → Client documents). `content` is everything the PDF prints, copied
+/// from the catalogue when a property is added and then edited freely: editing
+/// it never changes the property, and a later price change never silently
+/// changes a document already sent.
+model ClientDocument {
+  id         String @id @default(cuid())
+  title      String
+  clientName String?
+  leadId     String?
+  lead       Lead?  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  content       Json
+  // For the list, without loading `content`.
+  projectTitles String[]
+
+  // No FK: the document outlives the user who made it.
+  createdById   String?
+  createdByName String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([updatedAt])
+  @@map("client_documents")
 }

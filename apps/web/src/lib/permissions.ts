@@ -86,8 +86,9 @@ export function canDeleteAgreements(role: string | null | undefined): boolean {
  */
 // City maps are sales knowledge with no money and no client data in them, and
 // the people selling are the ones who need them.
-// Viewing agreements are collected by whoever shows the property.
-const CRM_MANAGER_PATHS = ['/admin/crm', '/admin/inbox', '/admin/clients', '/admin/city-maps', '/admin/agreements']
+// Viewing agreements are collected by whoever shows the property, and client
+// documents are put together by whoever talks to the client.
+const CRM_MANAGER_PATHS = ['/admin/crm', '/admin/inbox', '/admin/clients', '/admin/city-maps', '/admin/agreements', '/admin/client-documents']
 
 /** Single pages (not prefixes) a CRM_MANAGER may also open: their own settings. */
 const CRM_MANAGER_PAGES = ['/admin/settings', '/admin/settings/profile', '/admin/settings/security', '/admin/settings/notifications']

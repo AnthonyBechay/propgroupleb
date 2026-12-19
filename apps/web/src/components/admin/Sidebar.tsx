@@ -19,7 +19,7 @@ import {
   MapPin,
   ListFilter,
   ClipboardList,
-  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature, ListOrdered, ListChecks, CalendarDays, Briefcase,
+  X, Layers, Sun, MessageCircle, Bot, Bell, Gauge, Wallet, Handshake, Percent, Megaphone, Map as MapIcon, FileSignature, ListOrdered, ListChecks, CalendarDays, Briefcase, BookOpenText,
 } from 'lucide-react'
 import { CITY_MAPS } from '@/lib/city-maps'
 import { useAuth } from '@/contexts/AuthContext'
@@ -79,6 +79,8 @@ const GROUPS: NavGroup[] = [
       { name: 'Deals', href: '/admin/crm', icon: Briefcase, except: ['/admin/crm/sort', '/admin/crm/following', '/admin/crm/today', '/admin/crm/calendar'] },
       { name: 'WhatsApp', href: '/admin/inbox', icon: MessageCircle, badge: 'inbox' },
       { name: 'Clients', href: '/admin/clients', icon: Users },
+      // A PDF for one client: any properties, edited before it goes out.
+      { name: 'Client documents', href: '/admin/client-documents', icon: BookOpenText },
       { name: 'Viewing agreements', href: '/admin/agreements', icon: FileSignature },
       { name: 'Inquiries', href: '/admin/inquiries', icon: MessageSquare, badge: 'inquiries' },
       { name: 'Contact messages', href: '/admin/contacts', icon: Inbox, badge: 'contacts' },

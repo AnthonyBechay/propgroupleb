@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import { adminGet, useAdminData } from '@/lib/api/use-admin-data'
 import { LoadState } from '@/components/admin/ui/LoadState'
@@ -25,6 +26,14 @@ export default function ProposalPage() {
           title="Export"
           description="Preview it, send it as a link, or save it as a PDF."
           backHref={`/admin/buildings/${id}`}
+          actions={
+            <Link
+              href={`/admin/client-documents/new?buildingId=${building.id}`}
+              className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              Personalise it for a client
+            </Link>
+          }
           crumbs={[
             { label: 'Properties', href: '/admin/buildings' },
             { label: building.title ?? 'Property', href: `/admin/buildings/${id}` },

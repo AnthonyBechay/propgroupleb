@@ -63,6 +63,7 @@ import pushRoutes from './routes/push.js';
 import webhookRoutes from './routes/webhooks.js';
 import marketRoutes from './routes/markets.js';
 import viewingAgreementRoutes from './routes/viewing-agreements.js';
+import clientDocumentRoutes from './routes/client-documents.js';
 import { privateFieldGuard } from './middleware/auth.js';
 import { realClientIp } from './utils/client-ip.js';
 import { trustedStorefront } from './utils/storefront.js';
@@ -245,7 +246,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Cookie', 'X-Requested-With', 'Accept', 'Origin'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Cookie', 'X-Requested-With', 'Accept', 'Origin', 'X-Prefetch'],
     exposedHeaders: ['Set-Cookie'],
     maxAge: 86400,
   })
@@ -440,6 +441,7 @@ app.use('/api/fx-rates', fxRateRoutes);
 app.use('/api/city-maps', cityMapRoutes);
 app.use('/api/markets', marketRoutes);
 app.use('/api/viewing-agreements', viewingAgreementRoutes);
+app.use('/api/client-documents', clientDocumentRoutes);
 
 // Legacy alias — keep /api/properties working during transition
 app.use('/api/properties', privateFieldGuard, propertyRoutes);

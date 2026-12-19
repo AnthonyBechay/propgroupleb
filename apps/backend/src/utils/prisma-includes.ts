@@ -114,7 +114,7 @@ export const BUILDING_DETAIL_INCLUDE = {
           visibility: { not: 'HIDDEN' as const },
         },
         select: {
-          id: true, slug: true, intent: true, status: true,
+          id: true, slug: true, intent: true, status: true, visibility: true,
           price: true, currency: true, rentPeriod: true, negotiable: true,
         },
       },

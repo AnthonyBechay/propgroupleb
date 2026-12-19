@@ -1,5 +1,6 @@
 // API Client for PropGroup Backend
 // For production, NEXT_PUBLIC_API_URL must be set in Vercel environment variables
+import type { DocDraft } from '@/lib/client-document/model';
 import { normalizeApiUrl } from '../utils/api-url';
 import type {
   ApiResponse,
@@ -531,6 +532,30 @@ class ApiClient {
     return res.blob();
   }
 
+  // ── Client documents (personalised PDFs) ──
+  async listClientDocuments(params: { search?: string; leadId?: string; page?: number; limit?: number } = {}): Promise<ApiResponse<ClientDocumentRow[]> & { pagination?: { page: number; pages: number; total: number } }> {
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)); });
+    return this.request(`/api/client-documents?${q.toString()}`);
+  }
+
+  async getClientDocument(id: string): Promise<ApiResponse<ClientDocumentRow & { content: DocDraft['content'] }>> {
+    return this.request(`/api/client-documents/${encodeURIComponent(id)}`);
+  }
+
+  /** Creates the document, or saves over it when it has an id. */
+  async saveClientDocument(id: string | null, draft: DocDraft): Promise<ApiResponse<ClientDocumentRow>> {
+    return this.request(`/api/client-documents${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(draft) });
+  }
+
+  async duplicateClientDocument(id: string): Promise<ApiResponse<ClientDocumentRow>> {
+    return this.request(`/api/client-documents/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+  }
+
+  async deleteClientDocument(id: string): Promise<ApiResponse<{ id: string }>> {
+    return this.request(`/api/client-documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
   async listViewingAgreements(params: { search?: string; leadId?: string; status?: 'SIGNED' | 'VOID'; page?: number; limit?: number } = {}): Promise<ApiResponse<ViewingAgreementRow[]> & { pagination?: { page: number; pages: number; total: number } }> {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)); });
@@ -612,6 +637,17 @@ export interface ViewingAgreementProperty {
   title: string;
   city: string | null;
   country: string | null;
+}
+
+export interface ClientDocumentRow {
+  id: string;
+  title: string;
+  clientName: string | null;
+  leadId: string | null;
+  projectTitles: string[];
+  createdByName: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ViewingAgreementRow {

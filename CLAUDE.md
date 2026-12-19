@@ -1060,6 +1060,26 @@ reads the terms addressed to them by name, ticks, and signs with a finger
   delete (`DELETE /:id`, removed from the database; typing the `VA-` ref
   confirms; the audit log keeps ref, client and fee, never the signature).
 
+## Client documents (`/admin/client-documents`)
+
+A personalised PDF for one client, made from any properties in either market.
+The editor shows the PDF file itself, so the preview is what Download hands over.
+
+- **A document is a snapshot.** Adding a property copies its client-safe fields
+  into `ClientDocument.content` (`projectFrom` in
+  `apps/web/src/lib/client-document/model.ts`). Edits never touch the catalogue,
+  and later catalogue edits never rewrite a document: reopening one only offers
+  the new prices.
+- **`projectFrom` is the only way in.** It must never copy owner, broker,
+  commission or internal notes. A new field goes there first.
+- **The PDF is built in the browser** (`render.tsx`, loaded lazily). Photos go
+  through `/_next/image` because the media CDN sends no CORS headers.
+- **"Prices off" also drops text that mentions an amount** (`mentionsMoney`),
+  because descriptions often repeat the price. Staff's own messages and notes
+  are printed as written.
+- The PDF font is Latin only. The editor warns when a text has other letters.
+- Reading a property for a document sends `X-Prefetch: 1`, so it is not a view.
+
 ## Chat notifications (web push)
 
 The installed Inbox app (`/inbox.webmanifest`, start `/admin/inbox`) gets push
