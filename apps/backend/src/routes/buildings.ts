@@ -659,7 +659,7 @@ router.post(
     const existing = await prisma.building.findUnique({
       where: { id: req.params.id },
       select: {
-        id: true, title: true,
+        id: true, title: true, country: true,
         units: { select: { id: true, isUnitType: true } },
       },
     });
@@ -689,6 +689,15 @@ router.post(
         where: { buildingId: req.params.id, status: { in: ['ACTIVE', 'UNDER_OFFER', 'DRAFT'] } },
         data: { status: 'CLOSED', closedAt: new Date(), closingReason: 'Property marked sold' },
       });
+      // Lebanon's site shows listings, so closing them is enough. propgrp.com
+      // shows the property itself, so a sold ready apartment abroad has to be
+      // hidden too, or it stays on the site with no price.
+      if (existing.country !== 'LEBANON') {
+        await tx.building.update({
+          where: { id: req.params.id },
+          data: { soldAt: new Date(), visibility: 'HIDDEN' },
+        });
+      }
       return { soldUnits: existing.units.length, closedListings: count };
     });
 

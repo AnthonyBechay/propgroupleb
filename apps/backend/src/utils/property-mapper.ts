@@ -121,9 +121,14 @@ export function mapUnit(unit: any, propertyId: string): Record<string, unknown> 
     // `lifecycle` (DRAFT/…) is an editorial state on the shared side, not a
     // sales state — mapping it onto availabilityStatus would mark every unit
     // unavailable and hide the whole catalogue behind the default
-    // `availabilityStatus=AVAILABLE` filter. Only an explicit sale marks a
-    // unit as sold.
-    availabilityStatus: pick(unit, 'soldAt') ? 'SOLD' : 'AVAILABLE',
+    // `availabilityStatus=AVAILABLE` filter. Only the two sales states — a
+    // ready apartment sold or reserved through the CRM — mark a unit taken.
+    availabilityStatus:
+      pick(unit, 'soldAt') || normaliseEnum(pick(unit, 'lifecycle')) === 'SOLD'
+        ? 'SOLD'
+        : normaliseEnum(pick(unit, 'lifecycle')) === 'RESERVED'
+          ? 'RESERVED'
+          : 'AVAILABLE',
     furnishingStatus: normaliseEnum(pick(unit, 'furnishing')),
     ownershipType: normaliseEnum(pick(unit, 'ownership')),
     createdAt: pick(unit, 'createdAt') ?? null,

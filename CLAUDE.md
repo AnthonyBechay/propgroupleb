@@ -238,6 +238,27 @@ Three records, three jobs. Keep them apart:
 A property with no live listing is on the site with no price. The property
 type lives on the **unit**, not the building.
 
+### Ready apartments abroad are apartments, not projects
+
+Abroad used to mean "a project of repeatable unit types" everywhere. Since
+2026-12 propgrp.com also carries **ready** stock: `Building.status` NEW_BUILD or
+RESALE (off-plan whose handover has passed counts as ready on the storefront).
+
+- **Units view** (`UnitsManager`): project view abroad only when off-plan **or**
+  some unit is still `isUnitType`. A ready property with individual units gets
+  the apartment view (own listing, owner, number). A ready one still set up as
+  types shows a warning with "Make them individual apartments".
+- **Selling**: a won deal takes stock off the market whether it is on a listing
+  (`markListingSold`) or on the property (`markBuildingDealSold`, abroad only;
+  the unit is found by the PG code in "Which apartment did they get?", or is the
+  only one left). Once every unit abroad is SOLD the property gets `soldAt` and
+  `HIDDEN` (`retireIfSoldOut`), because propgrp.com shows properties, not
+  listings. Row action "Mark sold" does the same abroad. Types are never touched.
+- `Listing.visibility`/`Building.visibility` are `PropertyVisibility`: there is
+  no `PRIVATE`. `markListingSold` used to write it and threw on every sale.
+- Storefront filter: "Ready to move in / Off-plan" in
+  `propgroup/apps/web/src/components/properties/ProjectExplorer.tsx` (`?ready=`).
+
 ### Who can see what
 
 - **`Building.visibility = HIDDEN` hides everything under it.** Public reads

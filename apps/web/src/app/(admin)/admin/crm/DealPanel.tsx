@@ -499,9 +499,14 @@ function DealForm({
         <input
           value={unitRef}
           onChange={(e) => setUnitRef(e.target.value)}
-          placeholder="Studio 1204, 12th floor"
+          placeholder="PG-1042-2, or Studio 1204, 12th floor"
           className={inp}
         />
+        {/* A ready apartment abroad sells once: its PG code here is how the
+            sale finds it and takes it off the website (markBuildingDealSold). */}
+        <span className="mt-1 block text-[11px] text-slate-400">
+          For a ready apartment, its PG code takes it off the website. A property with one apartment needs nothing here.
+        </span>
       </label>
 
       <div className="grid grid-cols-3 gap-2">

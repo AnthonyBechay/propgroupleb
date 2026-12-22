@@ -115,7 +115,7 @@ export function PropertyForm({ initialData, buildingId }: Props) {
   const sections: SectionLink[] = [
     { id: 'basics', label: 'The basics', icon: Building2 },
     { id: 'location', label: 'Where it is', icon: MapPin },
-    { id: 'unit', label: isEdit ? (form.country !== 'LEBANON' ? 'Unit types & finishes' : 'Units & pricing') : 'Unit & price', icon: isEdit ? LayoutList : Home },
+    { id: 'unit', label: isEdit ? (form.country !== 'LEBANON' && (form.status === 'OFF_PLAN' || units.some((u) => u.isUnitType)) ? 'Unit types & finishes' : 'Units & pricing') : 'Unit & price', icon: isEdit ? LayoutList : Home },
     { id: 'highlights', label: 'Building & selling points', icon: Sparkles },
     { id: 'media', label: 'Photos & video', icon: ImageIcon },
     { id: 'investment', label: 'Investment', icon: Coins },
@@ -462,8 +462,10 @@ export function PropertyForm({ initialData, buildingId }: Props) {
               because units can't exist without a property to hang off. */}
           {isEdit ? (
             <UnitsManager
-              // Abroad we resell projects priced by finish — see UnitsManager.
-              project={form.country !== 'LEBANON'}
+              // Abroad, off-plan is a project priced by finish; ready stock is
+              // individual apartments — see UnitsManager.
+              abroad={form.country !== 'LEBANON'}
+              ready={form.status !== 'OFF_PLAN'}
               buildingId={buildingId!}
               buildingImages={form.images}
               buildingTitle={form.title}

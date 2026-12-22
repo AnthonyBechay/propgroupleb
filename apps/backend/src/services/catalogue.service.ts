@@ -109,7 +109,12 @@ function toCard(building: any): CatalogueCard | null {
       .sort((a, b) => Number(a.price) - Number(b.price))[0] ??
     listings.find(isPublic) ??
     null;
-  const isProject = market !== 'LEBANON' || building.kind === 'PROJECT' || (p.unitCount ?? 0) > 1;
+  // Abroad, an off-plan development (or one still sold as repeatable types) is
+  // a project; a ready apartment there is one property, like a Lebanese flat.
+  const soldAsTypes = (building.units ?? []).some((u: any) => u.isUnitType);
+  const isProject =
+    (market !== 'LEBANON' && (building.status === 'OFF_PLAN' || soldAsTypes)) ||
+    building.kind === 'PROJECT' || (p.unitCount ?? 0) > 1;
 
   return {
     buildingId: building.id,

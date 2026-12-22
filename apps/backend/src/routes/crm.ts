@@ -1002,7 +1002,7 @@ async function markListingSold(listingId: string, closedAt: Date): Promise<void>
     where: { id: listingId },
     select: {
       id: true, intent: true, subjectType: true, buildingId: true,
-      unit: { select: { id: true, isUnitType: true } },
+      unit: { select: { id: true, isUnitType: true, buildingId: true } },
     },
   });
   if (!listing) return;
@@ -1022,15 +1022,90 @@ async function markListingSold(listingId: string, closedAt: Date): Promise<void>
     // state, so the sale is recorded by soldAt and by hiding it.
     await prisma.building.update({
       where: { id: listing.buildingId },
-      data: { soldAt: closedAt, visibility: 'PRIVATE' as never },
+      data: { soldAt: closedAt, visibility: 'HIDDEN' as never },
     });
   }
 
-  // ListingStatus has no SOLD — a finished listing is CLOSED.
+  // ListingStatus has no SOLD — a finished listing is CLOSED. Its visibility
+  // stays: public detail pages still open a CLOSED listing for old links.
+  // (This used to set visibility 'PRIVATE', which is not a PropertyVisibility
+  // value, so every sale recorded against a listing threw half-way through.)
   await prisma.listing.update({
     where: { id: listing.id },
-    data: { status: 'CLOSED' as never, visibility: 'PRIVATE' as never },
+    data: { status: 'CLOSED' as never, closedAt },
   });
+
+  const buildingId = listing.unit?.buildingId ?? listing.buildingId;
+  if (buildingId && !rented) await retireIfSoldOut(buildingId, closedAt);
+}
+
+/**
+ * A deal on a whole property rather than a listing — what the chat assistant,
+ * the website and ad enquiries create (`deal-sync.service.ts`). Abroad that
+ * used to be safe to ignore, because everything there was a project of
+ * repeatable types. Ready apartments abroad are real stock that sells once, so
+ * winning the deal has to take the apartment off the market, or it stays on
+ * propgrp.com after it is sold.
+ *
+ * Which apartment: the one named on the deal ("Which apartment did they get?",
+ * matched on its PG- code), else the only one left. With several left and none
+ * named, nothing is touched rather than guessing. Repeatable types are never
+ * touched. Lebanon is unchanged: its stock is sold through listings.
+ */
+async function markBuildingDealSold(buildingId: string, soldUnitRef: string | null | undefined, closedAt: Date): Promise<void> {
+  const building = await prisma.building.findUnique({
+    where: { id: buildingId },
+    select: {
+      id: true, country: true,
+      units: { select: { id: true, ref: true, isUnitType: true, lifecycle: true } },
+    },
+  });
+  if (!building || building.country === 'LEBANON') return;
+
+  const open = building.units.filter((u) => !u.isUnitType && !['SOLD', 'RENTED'].includes(u.lifecycle));
+  if (open.length === 0) return;
+  const named = (soldUnitRef ?? '').trim().toUpperCase();
+  const unit =
+    (named ? open.find((u) => u.ref && named.includes(u.ref.toUpperCase())) : undefined) ??
+    (open.length === 1 ? open[0] : undefined);
+  if (!unit) return;
+
+  await prisma.$transaction([
+    prisma.unit.update({ where: { id: unit.id }, data: { lifecycle: 'SOLD' as never } }),
+    prisma.listing.updateMany({
+      where: { unitId: unit.id, status: { in: ['ACTIVE', 'UNDER_OFFER', 'DRAFT'] as never } },
+      data: { status: 'CLOSED' as never, closedAt, closingReason: 'Sold through the CRM' },
+    }),
+  ]);
+  await retireIfSoldOut(buildingId, closedAt);
+}
+
+/**
+ * Abroad the storefront shows properties, not listings, so a property whose
+ * every apartment is sold has to leave propgrp.com itself. A project with
+ * repeatable types never sells out and is never retired here.
+ */
+async function retireIfSoldOut(buildingId: string, closedAt: Date): Promise<void> {
+  const building = await prisma.building.findUnique({
+    where: { id: buildingId },
+    select: { country: true, soldAt: true, units: { select: { isUnitType: true, lifecycle: true } } },
+  });
+  if (!building || building.country === 'LEBANON' || building.soldAt) return;
+  if (building.units.length === 0) return;
+  if (building.units.some((u) => u.isUnitType || u.lifecycle !== 'SOLD')) return;
+  await prisma.building.update({
+    where: { id: buildingId },
+    data: { soldAt: closedAt, visibility: 'HIDDEN' as never },
+  });
+}
+
+/** A deal just became a sale: take what it sold off the market. */
+async function takeSoldStockOffMarket(
+  deal: { listingId: string | null; buildingId: string | null; soldUnitRef: string | null },
+  closedAt: Date,
+): Promise<void> {
+  if (deal.listingId) await markListingSold(deal.listingId, closedAt);
+  else if (deal.buildingId) await markBuildingDealSold(deal.buildingId, deal.soldUnitRef, closedAt);
 }
 
 // ── GET /deals — every live deal, for the pipeline board ─────────────────────
@@ -2007,6 +2082,7 @@ router.post(
               !AGREED.includes(existing.stage))),
           },
         });
+        if (existing.stage !== 'WON') await takeSoldStockOffMarket(closed, closed.closedAt ?? new Date());
         await syncLeadStatus(lead.id);
         await logAdminAction('CLOSE_OPPORTUNITY', 'lead', lead.id, { opportunityId: closed.id }, authReq);
         sendSuccess(res, closed, 'Sale recorded');
@@ -2056,6 +2132,7 @@ router.post(
       },
     });
 
+    if (opportunity.stage === 'WON') await takeSoldStockOffMarket(opportunity, opportunity.closedAt ?? new Date());
     await syncLeadStatus(lead.id);
     if (opportunity.viewingAt) calendarChanged();
     const [named] = await hydrateOpportunities([opportunity]);
@@ -2192,8 +2269,8 @@ router.patch(
 
     // Closing a deal takes the property off the market. Nothing did this
     // before, so an apartment we had sold stayed ACTIVE on the public site.
-    if (data.stage === 'WON' && existing.listingId) {
-      await markListingSold(existing.listingId, patch.closedAt ?? existing.closedAt ?? new Date());
+    if (data.stage === 'WON' && existing.stage !== 'WON') {
+      await takeSoldStockOffMarket(opportunity, patch.closedAt ?? existing.closedAt ?? new Date());
     }
 
     await syncLeadStatus(existing.leadId);

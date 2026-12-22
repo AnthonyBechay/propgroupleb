@@ -92,15 +92,22 @@ type PanelMode = 'unit-edit' | 'listing-create' | 'listing-edit'
  * worth of units in one go, and duplicating one that is already right.
  */
 export function UnitsManager({
-  buildingId, buildingImages = [], buildingTitle, buildingListings = [], project = false,
+  buildingId, buildingImages = [], buildingTitle, buildingListings = [], abroad = false, ready = false,
 }: {
   /**
-   * A project we resell abroad. Shown at the FINISHING level — unit type
-   * ("Studio · 30 m²") with its finishes as a priced table — instead of the
-   * apartment-by-apartment view built for Lebanon, whose listings, owners and
-   * numbering mean nothing for a Batumi development.
+   * Stock outside Lebanon. An off-plan development there is a project we
+   * resell: shown at the FINISHING level — unit type ("Studio · 30 m²") with
+   * its finishes as a priced table — instead of the apartment-by-apartment
+   * view, whose listings, owners and numbering mean nothing for it.
    */
-  project?: boolean
+  abroad?: boolean
+  /**
+   * Built and ready (Build status: new build or resale). Ready stock abroad is
+   * a real apartment that sells once, like a Lebanese flat, so it gets the
+   * apartment view: its own listing, owner and number, and a sale in the CRM
+   * takes it off the market. See `sellsAsProject` below.
+   */
+  ready?: boolean
   buildingId: string
   buildingImages?: string[]
   buildingTitle?: string
@@ -140,6 +147,48 @@ export function UnitsManager({
   }, [apiUrl, buildingId])
 
   useEffect(() => { fetchUnits() }, [fetchUnits])
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const typeUnits = useMemo(() => units.filter((u: any) => u.isUnitType), [units])
+  /**
+   * Project view abroad when it is off-plan, or when its units are still set
+   * up as repeatable types (ready buildings resold as a project, such as an
+   * older hotel complex). A ready property whose units are individual
+   * apartments gets the apartment view. Lebanon is always apartments.
+   */
+  const project = abroad && (!ready || typeUnits.length > 0)
+  const [converting, setConverting] = useState(false)
+
+  /**
+   * Turn repeatable unit types into individual apartments. A type never sells
+   * out — the CRM leaves it on the market however many clients buy one — so a
+   * ready apartment entered as a type could never be sold.
+   */
+  async function convertToApartments() {
+    setConverting(true)
+    setError(null)
+    try {
+      for (const u of typeUnits) {
+        const res = await fetch(`${apiUrl}/api/units/${u.id}`, {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isUnitType: false }),
+        })
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}))
+          setError(d.message || 'Could not update every unit. Try again.')
+          return
+        }
+      }
+      toast({ title: typeUnits.length === 1 ? 'Now an individual apartment' : `${typeUnits.length} units are now individual apartments` })
+      await fetchUnits()
+    } catch {
+      setError('Could not update the units. Check your connection.')
+    } finally {
+      setConverting(false)
+    }
+  }
 
   const stats = useMemo(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -398,6 +447,30 @@ export function UnitsManager({
       <div className="space-y-5">
         {/* What the public site will actually print. See PriceSummary. */}
         <PriceSummary units={units} buildingListings={buildingListings} />
+
+        {/* Ready abroad but still set up as a project: say what that means for
+            selling it, and offer the one-click way out. */}
+        {abroad && ready && typeUnits.length > 0 && (
+          <InlineNote tone="warning">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <span>
+                This property is ready (new build or resale), but{' '}
+                {typeUnits.length === units.length ? 'its units are' : `${typeUnits.length} of its units are`}{' '}
+                set up as <strong>project unit types</strong>, which never sell out. If these are real
+                apartments, make them individual so a sale in the CRM takes each one off the market.
+              </span>
+              <button
+                type="button"
+                onClick={convertToApartments}
+                disabled={converting}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg bg-slate-800 px-3 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+              >
+                {converting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Make them individual apartments
+              </button>
+            </div>
+          </InlineNote>
+        )}
 
         {/* A unit can be priced two ways and only one of them wins. Nothing
             said so, so a Georgian unit carrying finish options plus a listing
