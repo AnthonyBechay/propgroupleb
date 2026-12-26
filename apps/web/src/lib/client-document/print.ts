@@ -4,11 +4,19 @@
  */
 
 import { initialPaymentLabel } from '@/lib/initial-payment'
-import { siteFor } from '@/lib/market'
+import { BRANDS, brandFor, formatPhone, workingEmail, type BrandKey } from './brand'
+import { compare, type Comparison } from './compare'
 import type { DocDraft, DocLine, DocPhoto, DocProject, DocUnit, PlanStep } from './model'
 import { mentionsMoney, printable, textToBlocks, type TextBlock } from './text'
 
 export interface PrintStep extends PlanStep { amount: string }
+
+/** One way to pay, with the amounts when the document offers a single price. */
+export interface PrintPlan {
+  title: string
+  parts: PrintStep[]
+  note: string
+}
 
 export interface PrintLine {
   key: string
@@ -17,6 +25,10 @@ export interface PrintLine {
   area: number | null
   price: string
   amount: number
+  currency: string
+  /** "per month" on a rental, empty on a sale. */
+  period: string
+  sqmAmount: number
   pricePerSqm: string
   firstPayment: string
   monthlyRent: string
@@ -52,8 +64,9 @@ export interface PrintProject {
   single: PrintUnit | null
   highlights: string[]
   amenities: string[]
+  /** What was typed about paying that is not a plan with percentages. */
   planText: string[]
-  plan: PlanStep[]
+  plans: PrintPlan[]
   description: TextBlock[]
   photos: string[]
   units: PrintUnit[]
@@ -66,11 +79,16 @@ export interface PrintDocument {
   title: string
   preparedFor: string
   preparedBy: { name: string; phone: string; email: string }
-  sites: string[]
+  brand: BrandKey
+  /** The office, for the foot of every page. */
+  office: { site: string; phone: string; email: string }
   intro: string[]
   closing: string[]
   showPrices: boolean
-  showComparison: boolean
+  /** Null when switched off, with one property, or with too many for columns. */
+  comparison: Comparison | null
+  /** Every option in one list: always, unless the columns already show each. */
+  showOptionList: boolean
   hasProjections: boolean
   date: string
   projects: PrintProject[]
@@ -107,6 +125,9 @@ function printLine(line: DocLine, rentalYield: number, showPrices: boolean): Pri
     view: printable(line.view),
     area: line.area,
     amount: price,
+    currency: line.currency,
+    period: line.period,
+    sqmAmount: showPrices && sale && line.area ? price / line.area : 0,
     price: !showPrices ? '' : price > 0 ? [money(price), line.period].filter(Boolean).join(' ') : 'On request',
     pricePerSqm: showPrices && sale && line.area ? money(price / line.area) : '',
     firstPayment: showPrices && sale ? initialPaymentLabel(line.initialPayment, price, money) ?? '' : '',
@@ -119,7 +140,7 @@ function printLine(line: DocLine, rentalYield: number, showPrices: boolean): Pri
 
 function printUnit(unit: DocUnit, rentalYield: number, showPrices: boolean): PrintUnit {
   const name = printable(unit.name) || 'Unit'
-  const bedrooms = /\bbed|\d\s?br\b|studio/i.test(name) ? null : unit.facts.match(/\d+ bedrooms?/)?.[0]
+  const bedrooms = /bed|\d\s?br\b|studio/i.test(name) ? null : unit.facts.match(/\d+ bedrooms?/)?.[0]
   return {
     id: unit.id,
     name,
@@ -130,6 +151,44 @@ function printUnit(unit: DocUnit, rentalYield: number, showPrices: boolean): Pri
     photos: shown(unit.photos),
     lines: unit.lines.filter(l => l.show).map(l => printLine(l, rentalYield, showPrices)),
   }
+}
+
+const PLAN_LINE = /^(\d+(?:\.\d+)?)% down payment, the rest over (\d+) months?(?:, (.+))?$/i
+
+/**
+ * The property's ways to pay. Amounts are worked out only when one price is on
+ * offer; the monthly figure is the balance in equal parts and says "about".
+ */
+function printPlans(lines: string[], steps: PlanStep[], line: DocLine | null, showPrices: boolean): { plans: PrintPlan[]; rest: string[] } {
+  const price = showPrices && line?.price && !line.period ? line.price : 0
+  const money = (percentage: number) => (price ? formatMoney((price * percentage) / 100, line!.currency) : '')
+  const plans: PrintPlan[] = []
+  const rest: string[] = []
+  for (const text of lines) {
+    const found = text.match(PLAN_LINE)
+    const down = Number(found?.[1])
+    const months = Number(found?.[2])
+    if (!found || down >= 100 || !months) {
+      // "30% down payment, 70% on completion" is the steps again, in words.
+      const said = (text.match(/\d+(?:\.\d+)?(?=\s?%)/g) ?? []).map(Number)
+      const repeatsSteps = steps.length > 0 && said.length === steps.length && steps.every(s => said.includes(s.percentage))
+      if (!repeatsSteps) rest.push(text)
+      continue
+    }
+    plans.push({
+      title: `${down}% down, ${plural(months, 'month')}`,
+      parts: [
+        { label: 'Down payment', percentage: down, detail: '', amount: money(down) },
+        {
+          label: `Over ${plural(months, 'month')}`, percentage: 100 - down, amount: money(100 - down),
+          detail: price ? `about ${formatMoney((price * (100 - down)) / 100 / months, line!.currency)} a month` : '',
+        },
+      ],
+      note: found[3] ?? '',
+    })
+  }
+  if (steps.length) plans.push({ title: 'Pay in stages', parts: steps.map(s => ({ ...s, amount: money(s.percentage) })), note: '' })
+  return { plans, rest }
 }
 
 function printProject(p: DocProject, showPrices: boolean, links: boolean): PrintProject {
@@ -148,6 +207,10 @@ function printProject(p: DocProject, showPrices: boolean, links: boolean): Print
 
   // "Hide prices" has to hold for the running text too.
   const allowed = (text: string) => showPrices || !mentionsMoney(text)
+
+  // A plan entered on the option itself replaces the property's general one.
+  const ownPlan = wholePlan(single ? lines[0].plan : [])
+  const { plans, rest } = printPlans(paragraphs(p.planText).filter(allowed), ownPlan.length ? ownPlan : wholePlan(p.plan), lines.length === 1 ? lines[0] : null, showPrices)
 
   const facts = p.facts.filter(f => f.show).map(f => ({ label: printable(f.label), value: printable(f.value) }))
   if (single) {
@@ -173,8 +236,8 @@ function printProject(p: DocProject, showPrices: boolean, links: boolean): Print
     single,
     highlights: p.highlights.map(printable).filter(Boolean),
     amenities: p.amenities.map(printable).filter(Boolean),
-    planText: paragraphs(p.planText).filter(allowed),
-    plan: wholePlan(p.plan),
+    planText: [...rest, ...(single?.lines[0].planNote ? [single.lines[0].planNote] : [])],
+    plans,
     description: p.showDescription ? textToBlocks(p.description).filter(b => allowed(b.text)) : [],
     photos: [...shown(p.photos), ...(single?.photos ?? [])].filter((u, i, all) => all.indexOf(u) === i),
     units: single ? [] : units,
@@ -187,20 +250,26 @@ function printProject(p: DocProject, showPrices: boolean, links: boolean): Print
 export function toPrint(draft: DocDraft, date = new Date()): PrintDocument {
   const { content } = draft
   const { prices, comparison, links } = content.options
+  const brand = brandFor(content)
+  const office = BRANDS[brand]
   const projects = content.projects.map(p => printProject(p, prices, links))
+  const wanted = comparison && projects.length > 1
+  const columns = wanted ? compare(projects) : null
   return {
     title: printable(draft.title) || 'Property proposal',
     preparedFor: printable(draft.clientName),
     preparedBy: {
       name: printable(content.preparedBy.name),
-      phone: printable(content.preparedBy.phone),
-      email: printable(content.preparedBy.email),
+      phone: formatPhone(printable(content.preparedBy.phone)) || office.phone,
+      email: printable(workingEmail(content.preparedBy.email)) || office.email,
     },
-    sites: [...new Set(content.projects.map(p => siteFor(p.country)))],
+    brand,
+    office,
     intro: paragraphs(content.intro),
     closing: paragraphs(content.closing),
     showPrices: prices,
-    showComparison: comparison && projects.length > 1,
+    comparison: columns,
+    showOptionList: wanted && !columns?.everyOption,
     hasProjections: projects.some(p => p.facts.some(f => /projected|est\./i.test(f.label))),
     date: date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
     projects,

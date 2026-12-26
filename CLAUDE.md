@@ -1098,6 +1098,13 @@ The editor shows the PDF file itself, so the preview is what Download hands over
 - **"Prices off" also drops text that mentions an amount** (`mentionsMoney`),
   because descriptions often repeat the price. Staff's own messages and notes
   are printed as written.
+- **Logo and office contact follow the market** (`lib/client-document/brand.ts`):
+  propgrp.com when nothing in the document is Lebanese, otherwise
+  propgrouplb.com; staff can override it. Never print `@propgroup.com`: that
+  domain is not ours and accepts no mail.
+- **One draft is one document.** The editor picks the id before the first save
+  (`POST` upserts on it), and copying opens `/new?copyOf=` without storing
+  anything until it is saved.
 - The PDF font is Latin only. The editor warns when a text has other letters.
 - Reading a property for a document sends `X-Prefetch: 1`, so it is not a view.
 

@@ -25,7 +25,7 @@ import { toast } from '@/components/ui/use-toast'
 import { SelectInput } from '@/components/admin/ui/form'
 import { buildProposal } from '@/lib/proposal'
 import { cn } from '@/lib/utils'
-import { DEFAULT_BRANDING, ProposalDocument, type ProposalBranding } from './ProposalDocument'
+import { brandingFor, ProposalDocument, type ProposalBranding } from './ProposalDocument'
 
 export function ProposalView({
   building, showShare = true, initialUnitId = null,
@@ -38,7 +38,7 @@ export function ProposalView({
 }) {
   const apiUrl = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL || '')
   const [unitId, setUnitId] = useState<string | null>(initialUnitId)
-  const [branding, setBranding] = useState<ProposalBranding>(DEFAULT_BRANDING)
+  const [branding, setBranding] = useState<ProposalBranding>(() => brandingFor(building?.country))
   const [printing, setPrinting] = useState(false)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -52,8 +52,10 @@ export function ProposalView({
     setGeneratedAt(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))
   }, [])
 
-  // The logo the agency set in admin, falling back to the bundled one.
+  // Lebanon's logo is the one set in admin, falling back to the bundled one.
+  const abroad = (building?.country ?? 'LEBANON') !== 'LEBANON'
   useEffect(() => {
+    if (abroad) return
     fetch(`${apiUrl}/api/content/media/branding.logoUrl`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
@@ -61,7 +63,7 @@ export function ProposalView({
         if (u) setBranding((b) => ({ ...b, logoUrl: normalizeFileUrl(u) }))
       })
       .catch(() => { /* the bundled logo is a fine fallback */ })
-  }, [apiUrl])
+  }, [apiUrl, abroad])
 
   async function exportPdf() {
     setPrinting(true)

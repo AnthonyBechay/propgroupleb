@@ -105,11 +105,11 @@ export function ContactSection() {
               <div className="bg-white border border-slate-200 rounded-2xl p-6 h-fit">
                 <h3 className="text-lg font-bold text-slate-900 mb-4">Contact information</h3>
                 <div className="space-y-4">
-                  <a href="mailto:info@propgroup.com" className="flex items-start gap-3 group">
+                  <a href="mailto:sales@propgrouplb.com" className="flex items-start gap-3 group">
                     <Mail className="h-5 w-5 text-slate-700 mt-0.5" />
                     <div>
                       <div className="font-medium text-slate-900">Email</div>
-                      <div className="text-sm text-slate-600 group-hover:text-slate-900">info@propgroup.com</div>
+                      <div className="text-sm text-slate-600 group-hover:text-slate-900">sales@propgrouplb.com</div>
                     </div>
                   </a>
                   <a href="tel:+96171934001" className="flex items-start gap-3 group">

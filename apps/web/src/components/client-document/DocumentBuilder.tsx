@@ -20,6 +20,7 @@ import { useUnsavedChanges } from '@/components/admin/ui/useUnsavedChanges'
 import { toast } from '@/components/ui/use-toast'
 import { apiClient } from '@/lib/api/client'
 import { API_URL } from '@/lib/api/use-admin-data'
+import { BRANDS, brandFor } from '@/lib/client-document/brand'
 import { fetchBuilding, fetchProjects } from '@/lib/client-document/catalogue'
 import { MAX_PROJECTS, priceChanges, projectFrom, type DocContent, type DocDraft, type DocProject } from '@/lib/client-document/model'
 import { cn } from '@/lib/utils'
@@ -94,6 +95,10 @@ function useWide() {
 
 export function DocumentBuilder({ id: initialId, initial }: { id: string | null; initial: DocDraft }) {
   const [id, setId] = useState(initialId)
+  // Chosen before the first save, so a save sent twice (a double click, a lost
+  // answer tried again) lands on the same document instead of making a second.
+  const [newId] = useState(() => crypto.randomUUID())
+  const savingNow = useRef(false)
   const [draft, setDraft] = useState(initial)
   const [savedAs, setSavedAs] = useState(() => (initialId ? JSON.stringify(initial) : ''))
   const [saving, setSaving] = useState(false)
@@ -104,12 +109,14 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
   const [pickingClient, setPickingClient] = useState(false)
   const [pickingProperties, setPickingProperties] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [nameless, setNameless] = useState<'download' | 'share' | null>(null)
   const [resetting, setResetting] = useState<DocProject | null>(null)
   const [pages, setPages] = useState(0)
   const wide = useWide()
 
   const { content } = draft
   const { projects } = content
+  const office = BRANDS[brandFor(content)]
   const serialised = useMemo(() => JSON.stringify(draft), [draft])
   // A new document nobody has touched is not worth a warning on the way out.
   const dirty = savedAs ? serialised !== savedAs : draft !== initial || projects.length > 0
@@ -127,22 +134,22 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [catalogue, setCatalogue] = useState<Record<string, any | null>>({})
   useEffect(() => {
-    if (!initialId) return
     let live = true
     for (const buildingId of new Set(initial.content.projects.map(p => p.buildingId))) {
       // A failed check says nothing either way, so it shows nothing.
       fetchBuilding(buildingId).then(b => live && setCatalogue(c => ({ ...c, [buildingId]: b }))).catch(() => {})
     }
     return () => { live = false }
-  }, [initialId, initial])
+  }, [initial])
 
   // ── Saving ──
   const save = useCallback(async () => {
-    if (saving) return
+    if (savingNow.current) return
+    savingNow.current = true
     setSaving(true)
     setSaveError(null)
     try {
-      const { data } = await apiClient.saveClientDocument(id, { ...draft, title: draft.title.trim() || 'Property proposal' })
+      const { data } = await apiClient.saveClientDocument(id, { ...draft, title: draft.title.trim() || 'Property proposal' }, newId)
       if (!data) throw new Error('The server sent no answer.')
       setSavedAs(JSON.stringify(draft))
       if (!id) {
@@ -152,9 +159,10 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
     } catch (e) {
       setSaveError(`Not saved. ${errorText(e)}`)
     } finally {
+      savingNow.current = false
       setSaving(false)
     }
-  }, [draft, id, saving])
+  }, [draft, id, newId])
 
   // ── Properties ──
   async function add(ids: string[]) {
@@ -216,14 +224,27 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
     }
   }
 
+  /** The client's name is on the first page and in the file name, so ask once. */
+  const send = (how: 'download' | 'share') => {
+    if (!draft.clientName.trim()) setNameless(how)
+    else if (how === 'share') void share()
+    else download()
+  }
+  function addName() {
+    setNameless(null)
+    setView('edit')
+    // After the phone layout has switched back to the form.
+    setTimeout(() => document.getElementById('client-name')?.focus(), 50)
+  }
+
   const actions = (
     <>
       {canShare && (
-        <button type="button" onClick={share} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">
+        <button type="button" onClick={() => send('share')} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">
           <Share2 className="h-4 w-4" /> Share
         </button>
       )}
-      <button type="button" onClick={download} disabled={!file} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
+      <button type="button" onClick={() => send('download')} disabled={!file} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
         {projects.length > 0 && !file && !pdf.error ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF
       </button>
     </>
@@ -232,7 +253,7 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
   return (
     <div>
       <PageHeader
-        title={draft.clientName ? `For ${draft.clientName}` : 'New client document'}
+        title={draft.clientName ? `For ${draft.clientName}` : id ? 'Client document' : 'New client document'}
         backHref="/admin/client-documents"
         backLabel="All client documents"
         actions={actions}
@@ -257,7 +278,7 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
                 error={lettersWarning(draft.clientName)}
               >
                 <div className="flex gap-2">
-                  <TextInput value={draft.clientName} maxLength={200} onChange={e => patch({ clientName: e.target.value })} placeholder="Name as it should print" aria-label="Client name" />
+                  <TextInput id="client-name" value={draft.clientName} maxLength={200} onChange={e => patch({ clientName: e.target.value })} placeholder="Name as it should print" aria-label="Client name" />
                   {draft.leadId ? (
                     <button type="button" onClick={() => patch({ leadId: null })} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
                       <X className="h-4 w-4" /> Unlink
@@ -334,8 +355,16 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
                 checked={content.options.comparison}
                 onChange={comparison => patchContent(c => ({ options: { ...c.options, comparison } }))}
                 label="Comparison table"
-                hint="Every option side by side on the first page, when there is more than one property."
+                hint="Prices, payment, size, handover and amenities side by side on the first page, when there is more than one property."
               />
+              <Field label="Logo and office contact" hint={`Prints the logo and ${office.email}, ${office.site}. Automatic uses propgrp.com unless a property is in Lebanon.`}>
+                <SegmentedControl
+                  value={content.options.brand}
+                  onChange={brand => patchContent(c => ({ options: { ...c.options, brand } }))}
+                  options={[{ value: 'auto', label: 'Automatic' }, { value: 'INTERNATIONAL', label: 'propgrp.com' }, { value: 'LEBANON', label: 'propgrouplb.com' }]}
+                  size="sm"
+                />
+              </Field>
               <Toggle
                 checked={content.options.links}
                 onChange={links => patchContent(c => ({ options: { ...c.options, links } }))}
@@ -351,12 +380,14 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
                 <Field key={key} label={{ name: 'Your name', phone: 'Phone', email: 'Email' }[key]} error={lettersWarning(content.preparedBy[key])}>
                   <TextInput
                     value={content.preparedBy[key]}
+                    placeholder={key === 'name' ? undefined : office[key]}
                     onChange={e => patchContent(c => ({ preparedBy: { ...c.preparedBy, [key]: e.target.value } }))}
                     aria-label={{ name: 'Your name', phone: 'Phone', email: 'Email' }[key]}
                   />
                 </Field>
               ))}
             </FieldGrid>
+            <p className="text-sm text-slate-500">Left empty, the phone and email are the office&apos;s.</p>
             <Field label="Closing message" optional hint="Printed on the last page, above your details." error={lettersWarning(content.closing)}>
               <Textarea rows={3} value={content.closing} onChange={e => patchContent({ closing: e.target.value })} aria-label="Closing message" />
             </Field>
@@ -408,6 +439,16 @@ export function DocumentBuilder({ id: initialId, initial }: { id: string | null;
         room={MAX_PROJECTS - projects.length}
         onAdd={add}
         onClose={() => setPickingProperties(false)}
+      />
+      {/* Closing it any way leads to the name: the file only goes out on the other button. */}
+      <ConfirmDialog
+        open={nameless !== null}
+        title="Who is this for?"
+        description="No client name is filled in, so the PDF and the saved document will not say who it was made for."
+        cancelLabel="Add the name"
+        confirmLabel={nameless === 'share' ? 'Share without a name' : 'Download without a name'}
+        onConfirm={() => { const how = nameless; setNameless(null); if (how === 'share') void share(); else download() }}
+        onClose={addName}
       />
       <ConfirmDialog
         open={Boolean(resetting)}

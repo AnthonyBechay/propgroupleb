@@ -10,9 +10,12 @@ import { ClientDocumentPdf, registerFonts, type LoadedImage } from '@/components
 import { API_URL } from '@/lib/api/use-admin-data'
 import { normalizeFileUrl } from '@/lib/utils/api-url'
 import type { DocDraft } from './model'
+import type { BrandKey } from './brand'
 import { fileName, photoWidths, toPrint } from './print'
 
 const PARALLEL_DOWNLOADS = 6
+/** Printed at about 150 points wide, so this stays sharp on paper. */
+const LOGO_WIDTH = 750
 
 /**
  * A photo at print size, through this site's own image optimizer. The CDN
@@ -42,7 +45,13 @@ async function loadImage(url: string, width: number): Promise<LoadedImage | null
   }
 }
 
-async function loadLogo(): Promise<LoadedImage | null> {
+/**
+ * Lebanon's logo is the one in Settings → Branding. propgrp.com keeps its own in
+ * its own database, which this site may not read, so a copy is bundled here:
+ * replace public/brand/propgrp-logo.png when that logo changes.
+ */
+async function loadLogo(brand: BrandKey): Promise<LoadedImage | null> {
+  if (brand === 'INTERNATIONAL') return loadImage('/brand/propgrp-logo.png', LOGO_WIDTH)
   let url = '/logo.png'
   try {
     const res = await fetch(`${API_URL}/api/content/media/branding.logoUrl`)
@@ -51,7 +60,7 @@ async function loadLogo(): Promise<LoadedImage | null> {
       url = body.data?.url || body.url || url
     }
   } catch { /* the bundled logo will do */ }
-  return (await loadImage(url, 384)) ?? (url === '/logo.png' ? null : loadImage('/logo.png', 384))
+  return (await loadImage(url, LOGO_WIDTH)) ?? (url === '/logo.png' ? null : loadImage('/logo.png', LOGO_WIDTH))
 }
 
 /** Photos stay loaded between renders, so typing a word re-downloads nothing. */
@@ -59,7 +68,7 @@ const photos = new Map<string, LoadedImage>()
 /** Tries so far, so a broken photo is not fetched again on every keystroke. */
 const failures = new Map<string, number>()
 const MAX_TRIES = 2
-let logo: Promise<LoadedImage | null> | null = null
+const logos = new Map<BrandKey, LoadedImage>()
 
 export interface RenderedDocument {
   file: File
@@ -76,7 +85,9 @@ export async function renderDraft(draft: DocDraft, onProgress: (done: number, to
   const total = queue.length
   let done = 0
   if (total) onProgress(0, total)
-  logo ??= loadLogo()
+  // Only a logo that loaded is kept, so a failed one is tried again.
+  const logo = logos.get(doc.brand) ?? await loadLogo(doc.brand)
+  if (logo) logos.set(doc.brand, logo)
   await Promise.all(Array.from({ length: PARALLEL_DOWNLOADS }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const image = await loadImage(...next)
@@ -94,7 +105,7 @@ export async function renderDraft(draft: DocDraft, onProgress: (done: number, to
   }
 
   registerFonts(`${window.location.origin}/fonts/pdf`)
-  const blob = await pdf(<ClientDocumentPdf doc={doc} images={images} logo={await logo} />).toBlob()
+  const blob = await pdf(<ClientDocumentPdf doc={doc} images={images} logo={logo} />).toBlob()
   return {
     file: new File([blob], fileName(doc), { type: 'application/pdf' }),
     missingPhotos: wanted.length - Object.keys(images).length,

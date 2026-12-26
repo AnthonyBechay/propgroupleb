@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { BookOpenText, Copy, Plus, Trash2 } from 'lucide-react'
 import { apiClient, type ClientDocumentRow } from '@/lib/api/client'
 import { useAdminData } from '@/lib/api/use-admin-data'
@@ -17,7 +16,6 @@ const newButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounde
 
 /** Every PDF put together for a client, last edited first. */
 export default function ClientDocumentsPage() {
-  const router = useRouter()
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [page, setPage] = useState(1)
@@ -46,11 +44,6 @@ export default function ClientDocumentsPage() {
       setBusy(false)
     }
   }
-
-  const duplicate = (row: ClientDocumentRow) => run(async () => {
-    const copy = await apiClient.duplicateClientDocument(row.id)
-    if (copy.data) router.push(`/admin/client-documents/${copy.data.id}`)
-  }, 'Could not copy it')
 
   const remove = () => run(async () => {
     if (!target) return
@@ -85,7 +78,7 @@ export default function ClientDocumentsPage() {
           {rows.map((r) => (
             <li key={r.id} className="flex items-stretch">
               <Link href={`/admin/client-documents/${r.id}`} className="min-w-0 flex-1 px-4 py-3 hover:bg-slate-50">
-                <p className="truncate text-sm font-medium text-slate-900">{r.clientName || 'No client yet'}</p>
+                <p className="truncate text-sm font-medium text-slate-900">{r.clientName || <span className="text-amber-700">No client name</span>}</p>
                 <p className="truncate text-sm text-slate-600">{r.title}</p>
                 <p className="mt-0.5 truncate text-xs text-slate-500">
                   {[
@@ -95,9 +88,10 @@ export default function ClientDocumentsPage() {
                   ].filter(Boolean).join(' · ')}
                 </p>
               </Link>
-              <button type="button" disabled={busy} onClick={() => duplicate(r)} aria-label={`Copy ${r.title} for another client`} title="Copy for another client" className={`${iconButton} hover:bg-slate-50 hover:text-slate-900`}>
+              {/* Opens a draft. Nothing is stored until it is saved, so a stray tap leaves no nameless copy. */}
+              <Link href={`/admin/client-documents/new?copyOf=${r.id}`} aria-label={`Copy ${r.title} for another client`} title="Copy for another client" className={`${iconButton} hover:bg-slate-50 hover:text-slate-900`}>
                 <Copy className="h-4 w-4" />
-              </button>
+              </Link>
               <button type="button" disabled={busy} onClick={() => setTarget(r)} aria-label={`Delete ${r.title}`} title="Delete" className={`${iconButton} hover:bg-red-50 hover:text-red-600`}>
                 <Trash2 className="h-4 w-4" />
               </button>

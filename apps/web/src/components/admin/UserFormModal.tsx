@@ -139,7 +139,7 @@ export function UserFormModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className={inputCls}
-                placeholder="name@propgroup.com"
+                placeholder="name@propgrouplb.com"
               />
             </Field>
           )}

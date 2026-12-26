@@ -13,6 +13,7 @@
  * first — see `lib/proposal.ts`.
  */
 
+import { BRANDS } from '@/lib/client-document/brand'
 import { normalizeFileUrl } from '@/lib/utils/api-url'
 import { splitSellingPoint } from '@/components/property/SellingPoints'
 import {
@@ -36,13 +37,14 @@ export interface ProposalBranding {
   website: string
 }
 
-export const DEFAULT_BRANDING: ProposalBranding = {
-  logoUrl: '/logo.png',
-  companyName: 'PropGroup',
-  phone: '+961 71 934 001',
-  email: 'info@propgroup.com',
-  website: 'propgroup.com',
+/** A property abroad is sold as propgrp.com, a Lebanese one as propgrouplb.com. */
+export function brandingFor(country?: string | null): ProposalBranding {
+  const abroad = (country ?? 'LEBANON') !== 'LEBANON'
+  const { site, email, phone } = BRANDS[abroad ? 'INTERNATIONAL' : 'LEBANON']
+  return { logoUrl: abroad ? '/brand/propgrp-logo.png' : '/logo.png', companyName: 'PropGroup', phone, email, website: site }
 }
+
+export const DEFAULT_BRANDING: ProposalBranding = brandingFor('LEBANON')
 
 const noBreak: React.CSSProperties = { breakInside: 'avoid', pageBreakInside: 'avoid' }
 

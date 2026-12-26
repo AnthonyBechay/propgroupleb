@@ -34,6 +34,9 @@ const documentSchema = z.object({
     .refine((c) => JSON.stringify(c).length <= MAX_CONTENT_CHARS, 'This document is too large to save'),
 });
 
+/** The editor picks the id of a new document, so a save sent twice stays one. */
+const createSchema = documentSchema.extend({ id: z.string().uuid().optional() });
+
 const LIST_SELECT = {
   id: true,
   title: true,
@@ -104,9 +107,12 @@ router.get(
 router.post(
   '/',
   asyncHandler(async (req: Request, res: Response) => {
-    const body = documentSchema.parse(req.body);
+    const { id, ...body } = createSchema.parse(req.body);
     if (await leadMissing(body.leadId)) return sendError(res, 400, 'That client no longer exists');
-    const row = await prisma.clientDocument.create({ data: { ...toRow(body), ...author(req) }, select: LIST_SELECT });
+    const data = { ...toRow(body), ...author(req) };
+    const row = id
+      ? await prisma.clientDocument.upsert({ where: { id }, create: { id, ...data }, update: toRow(body), select: LIST_SELECT })
+      : await prisma.clientDocument.create({ data, select: LIST_SELECT });
     await logAdminAction('CREATE_CLIENT_DOCUMENT', 'client_document', row.id, { title: row.title, leadId: row.leadId, projects: row.projectTitles }, req);
     sendCreated(res, row);
   })
@@ -122,27 +128,6 @@ router.put(
     const row = await prisma.clientDocument.update({ where: { id: existing.id }, data: toRow(body), select: LIST_SELECT });
     await logAdminAction('UPDATE_CLIENT_DOCUMENT', 'client_document', row.id, { title: row.title, leadId: row.leadId, projects: row.projectTitles }, req);
     sendSuccess(res, row);
-  })
-);
-
-/** A copy to adapt for someone else: same properties and edits, no client. */
-router.post(
-  '/:id/duplicate',
-  asyncHandler(async (req: Request, res: Response) => {
-    const source = await prisma.clientDocument.findUnique({ where: { id: req.params.id } });
-    if (!source) return sendNotFound(res, 'Document');
-    const row = await prisma.clientDocument.create({
-      data: {
-        title: source.title,
-        // The greeting names the first client, so it does not travel.
-        content: { ...(source.content as Prisma.JsonObject), intro: '' },
-        projectTitles: source.projectTitles,
-        ...author(req),
-      },
-      select: LIST_SELECT,
-    });
-    await logAdminAction('CREATE_CLIENT_DOCUMENT', 'client_document', row.id, { title: row.title, copiedFrom: source.id }, req);
-    sendCreated(res, row);
   })
 );
 

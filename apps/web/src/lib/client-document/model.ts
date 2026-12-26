@@ -17,6 +17,7 @@ import { splitSellingPoint } from '@/components/property/SellingPoints'
 import { countryLabel, siteFor } from '@/lib/market'
 import { typeDef, typeLabel } from '@/lib/property-types'
 import { FINISH_VIEW_OPTIONS, prettyAttr } from '@/lib/unit-attributes'
+import type { BrandKey } from './brand'
 import { blocksToText, catalogueBlocks, printable } from './text'
 
 export interface DocPhoto { url: string; show: boolean }
@@ -87,7 +88,8 @@ export interface DocContent {
   intro: string
   closing: string
   preparedBy: { name: string; phone: string; email: string }
-  options: { prices: boolean; comparison: boolean; links: boolean }
+  /** `brand`: whose logo and contact it carries. `auto` goes by market (see brand.ts). */
+  options: { prices: boolean; comparison: boolean; links: boolean; brand: 'auto' | BrandKey }
   projects: DocProject[]
 }
 
@@ -112,7 +114,7 @@ export function emptyDraft(): DocDraft {
       intro: '',
       closing: '',
       preparedBy: { name: '', phone: '', email: '' },
-      options: { prices: true, comparison: true, links: true },
+      options: { prices: true, comparison: true, links: true, brand: 'auto' },
       projects: [],
     },
   }
@@ -151,12 +153,12 @@ function monthYear(raw: unknown): string {
 }
 
 /** Place names are typed in any case. Short codes a reader knows stay as they are. */
-const KEEP_UPPER = new Set(['LAU', 'AUB', 'USJ', 'NDU', 'VIP', 'II', 'III'])
+const KEEP_UPPER = new Set(['ELT', 'OXY', 'LAU', 'AUB', 'USJ', 'NDU', 'VIP', 'II', 'III'])
 const titleCase = (s: string) =>
   s.toLowerCase().replace(/[\p{L}\d’']+/gu, w => (KEEP_UPPER.has(w.toUpperCase()) ? w.toUpperCase() : upperFirst(w)))
 
 /**
- * Lebanese titles are written for a phone screen: "BAOUCHRIEH | 120 SQM |
+ * Many titles are written for a phone screen: "BAOUCHRIEH | 120 SQM |
  * $110K | PARKINGS". Size and price have their own place in the PDF, and a
  * price in the title would contradict an adjusted one.
  */
@@ -164,9 +166,13 @@ function cleanTitle(raw: unknown): string {
   const full = printable(String(raw ?? ''))
   const parts = full.split(/\s*\|\s*/).filter(Boolean)
   const kept = parts.filter(p => !/\$|\busd\b|^\d[\d.,]*\s?k?$|\b\d[\d.,]*\s?k\b|\d\s*(sqm|m²|m2)\b|\d\s*m²|^for (sale|rent)$/i.test(p))
-  const title = (kept.length ? kept : parts).join(' · ')
-  const letters = title.replace(/[^A-Za-z]/g, '')
-  return letters && letters === letters.toUpperCase() ? titleCase(title) : title
+  return calm((kept.length ? kept : parts).join(' · '))
+}
+
+/** "BLOCK C · STUDIO" as "Block C · Studio". Mixed case was typed on purpose. */
+function calm(text: string): string {
+  const letters = text.replace(/[^A-Za-z]/g, '')
+  return letters.length > 3 && letters === letters.toUpperCase() ? titleCase(text) : text
 }
 
 const steps = (details: Raw): PlanStep[] =>
@@ -225,20 +231,23 @@ function linesOf(unit: Raw, projectListings: Raw[]): DocLine[] {
 
 function unitFrom(unit: Raw, listings: Raw[], only: boolean): DocUnit {
   const def = typeDef(unit.kind)
-  const name = printable(unit.name).replace(/\s*\|\s*/g, ' · ')
+  const name = calm(printable(unit.name).replace(/\s*\|\s*/g, ' · '))
+  // Studios are often filed as one-bedroom apartments; the name knows better.
+  const studio = /\bstudio\b/i.test(name)
   const number = printable(unit.unitNumber)
-  const beds = def.beds ? positive(unit.bedrooms) : null
+  const beds = def.beds && !studio ? positive(unit.bedrooms) : null
   const baths = def.baths ? positive(unit.bathrooms) : null
   const parking = positive(unit.parkingSpaces)
   const label = name || (number ? `${typeLabel(unit.kind)} ${number}` : typeLabel(unit.kind))
   return {
     id: unit.id,
     show: only || !GONE.includes(unit.lifecycle),
-    name: name && number && !name.includes(number) ? `${name} ${number}` : label,
+    // A name that already carries a door number keeps it.
+    name: name && number && !/\d{3}/.test(name) && !name.includes(number) ? `${name} ${number}` : label,
     ref: unit.ref ?? null,
     status: UNIT_STATUS[unit.lifecycle] ?? null,
     facts: [
-      name && !name.toLowerCase().includes(typeLabel(unit.kind).toLowerCase()) ? typeLabel(unit.kind) : '',
+      name && !studio && !name.toLowerCase().includes(typeLabel(unit.kind).toLowerCase()) ? typeLabel(unit.kind) : '',
       beds ? plural(beds, 'bedroom') : '',
       baths ? plural(baths, 'bathroom') : '',
       positive(unit.areaSqm) ? `${positive(unit.areaSqm)} m²` : '',
@@ -306,9 +315,13 @@ export function projectFrom(building: Raw): DocProject {
     })
   }
 
+  // Often the date is only on the last step of the payment plan.
+  const milestones: Raw[] = Array.isArray(inv.paymentPlanDetails?.milestones) ? inv.paymentPlanDetails.milestones : []
+  const handoverStep = milestones.find(m => /handover|completion/i.test(`${m?.label ?? ''} ${m?.description ?? ''}`))
+
   const facts: Array<[string, string, string]> = [
     ['stage', 'Stage', STAGE[building.status] ?? ''],
-    ['handover', 'Handover', monthYear(inv.handoverDate ?? inv.completionDate)],
+    ['handover', 'Handover', monthYear(inv.handoverDate ?? inv.completionDate ?? handoverStep?.dueDate)],
     ['rentalYield', 'Projected rental yield', percent(inv.rentalYield)],
     ['roi', 'Projected ROI', percent(inv.expectedROI)],
     ['growth', 'Projected capital growth', percent(inv.capitalGrowth)],
@@ -324,7 +337,7 @@ export function projectFrom(building: Raw): DocProject {
     buildingId: building.id,
     country: building.country ?? 'LEBANON',
     ref: building.ref ?? null,
-    title: lebanon ? cleanTitle(building.title) : printable(building.title).replace(/\s*\|\s*/g, ' · '),
+    title: cleanTitle(building.title),
     location: [...new Set([building.neighborhood, building.city, lebanon ? building.caza : null].map(v => titleCase(printable(v))).filter(Boolean)), countryLabel(building.country ?? 'LEBANON')].join(', '),
     note: '',
     summary,

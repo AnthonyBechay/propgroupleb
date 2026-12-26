@@ -23,7 +23,7 @@ export default function BannedPage() {
           </p>
           
           <div className="mt-8 space-y-4">
-            <Link href="mailto:support@propgroup.com">
+            <Link href="mailto:sales@propgrouplb.com">
               <Button variant="outline" className="w-full">
                 Contact Support
               </Button>

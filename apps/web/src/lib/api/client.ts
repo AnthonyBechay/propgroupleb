@@ -543,13 +543,9 @@ class ApiClient {
     return this.request(`/api/client-documents/${encodeURIComponent(id)}`);
   }
 
-  /** Creates the document, or saves over it when it has an id. */
-  async saveClientDocument(id: string | null, draft: DocDraft): Promise<ApiResponse<ClientDocumentRow>> {
-    return this.request(`/api/client-documents${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(draft) });
-  }
-
-  async duplicateClientDocument(id: string): Promise<ApiResponse<ClientDocumentRow>> {
-    return this.request(`/api/client-documents/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+  /** Saves over the document with this id, or creates one as `newId`. */
+  async saveClientDocument(id: string | null, draft: DocDraft, newId: string): Promise<ApiResponse<ClientDocumentRow>> {
+    return this.request(`/api/client-documents${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(id ? draft : { ...draft, id: newId }) });
   }
 
   async deleteClientDocument(id: string): Promise<ApiResponse<{ id: string }>> {
