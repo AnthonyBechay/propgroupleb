@@ -1,4 +1,5 @@
 import { prisma } from '@propgroup/db';
+import { AD_GREETING, PAUSED_BY_TEAM } from '../utils/chat-text.js';
 import { logger } from '../utils/logger.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { processImageBuffer, uploadFileAtKey } from './upload.service.js';
@@ -116,6 +117,8 @@ export interface ChatEvent {
   /** Outbound only: PHONE (typed in the app), CRM or AI. */
   origin?: string | null;
   sentAt?: Date;
+  /** When it counts as having arrived, if not now — see `readUpTo` in sendReply. */
+  storedAt?: Date;
   referral?: AdReferral | null;
   /**
    * A replay of past chat from when the number was first connected. Stored on
@@ -171,6 +174,7 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
   let conversation = await prisma.conversation.findUnique({
     where: { channel_externalId: { channel: event.channel, externalId } },
   });
+  const knownThread = Boolean(conversation);
 
   if (!conversation) {
     let lead = await findLeadForSender(event.channel, externalId);
@@ -242,13 +246,20 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
       mediaId: event.mediaId ?? null,
       origin: inbound ? null : event.origin ?? null,
       sentAt,
+      ...(event.storedAt ? { createdAt: event.storedAt } : {}),
     }],
   });
   if (count === 0) return null; // the other delivery stored it
   const stored = await prisma.chatMessage.findUniqueOrThrow({
     where: { externalId: event.messageId },
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
+
+  if (knownThread && inbound && !event.history && (event.referral?.adId || AD_GREETING.test(event.body))) {
+    await cameBackFromAd(conversation, stored.createdAt, event.referral ?? null).catch((err) =>
+      logger.error('Could not reopen a chat for a returning ad client', err, { conversation: conversation?.id })
+    );
+  }
 
   // A client parked as noise or marked lost who writes again is a live lead
   // again — otherwise they would be invisible on the board while talking to us.
@@ -333,6 +344,66 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
   }
 
   return conversation.id;
+}
+
+/**
+ * A client we already have tapped an advert again: they are asking about
+ * something new, so an old hand-off no longer holds. Without this the
+ * assistant stayed out of the chat for good, and one client waited six hours.
+ *
+ * Left alone when a person switched the assistant off, when the hand-off is
+ * from the last day, or when somebody on the team wrote in the last day.
+ */
+async function cameBackFromAd(
+  conversation: { id: string; adId: string | null; adLabel: string | null; aiPaused: boolean; aiPausedReason: string | null; aiPausedAt: Date | null },
+  arrivedAt: Date,
+  referral: AdReferral | null
+): Promise<void> {
+  if (referral?.adId && (referral.adId !== conversation.adId || !conversation.adLabel)) {
+    const label = referral.label ?? (await describeAd(referral.adId).catch(() => null));
+    await prisma.conversation.update({ where: { id: conversation.id }, data: { adId: referral.adId, adLabel: label } });
+  }
+
+  if (!conversation.aiPaused || conversation.aiPausedReason === PAUSED_BY_TEAM) return;
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  if (conversation.aiPausedAt && conversation.aiPausedAt > dayAgo) return;
+  const teamIsHere = await prisma.chatMessage.count({
+    where: {
+      conversationId: conversation.id, direction: 'OUT', sentAt: { gte: dayAgo },
+      OR: [{ origin: null }, { origin: { not: 'AI' } }],
+    },
+  });
+  if (teamIsHere > 0) return;
+
+  await prisma.conversation.updateMany({
+    where: { id: conversation.id, OR: [{ aiPausedReason: null }, { aiPausedReason: { not: PAUSED_BY_TEAM } }] },
+    data: {
+      aiPaused: false, aiPausedReason: null, aiPausedAt: null,
+      // Just before this message, so this message is the first one it answers.
+      aiResumedAt: new Date(arrivedAt.getTime() - 1),
+    },
+  });
+  logger.info('Client came back from an ad: the assistant answers again', { conversation: conversation.id, was: conversation.aiPausedReason });
+}
+
+/**
+ * A message was edited: change the one we stored, rather than adding "[edit]"
+ * as if they had written again. False when we never had the original.
+ */
+export async function applyMessageEdit(originalId: string, text: string): Promise<boolean> {
+  const original = await prisma.chatMessage.findUnique({
+    where: { externalId: originalId },
+    select: { id: true, body: true, conversationId: true },
+  });
+  if (!original) return false;
+  const body = text.slice(0, 4000);
+  await prisma.chatMessage.update({ where: { id: original.id }, data: { body } });
+  await prisma.conversation.updateMany({
+    where: { id: original.conversationId, lastPreview: original.body.slice(0, 140) },
+    data: { lastPreview: body.slice(0, 140) },
+  });
+  logger.info('Chat message edited', { conversation: original.conversationId });
+  return true;
 }
 
 /**

@@ -119,7 +119,12 @@ export async function sendReply(
   conversationId: string,
   text: string,
   origin: ReplyOrigin,
-  imageUrl?: string
+  imageUrl?: string,
+  /**
+   * The newest message this reply had read. Stored as the moment of the reply,
+   * so a message that lands while it is being sent still counts as waiting.
+   */
+  readUpTo?: Date
 ): Promise<void> {
   const conversation = await prisma.conversation.findUnique({ where: { id: conversationId } });
   if (!conversation) throw new AppError('Conversation not found', 404);
@@ -178,6 +183,7 @@ export async function sendReply(
     type: imageUrl ? 'image' : 'text',
     body,
     origin,
+    storedAt: readUpTo,
   });
   // The photo is already public on the website, so the thread can show it
   // straight from there — nothing to copy.
@@ -189,7 +195,7 @@ export async function sendReply(
   // really came from, or an automatic reply would read as a person's.
   await prisma.chatMessage.updateMany({
     where: { externalId: { in: [sent.id, sent.altId].filter((id): id is string => Boolean(id)) } },
-    data: { origin },
+    data: { origin, ...(readUpTo ? { createdAt: readUpTo } : {}) },
   });
 }
 

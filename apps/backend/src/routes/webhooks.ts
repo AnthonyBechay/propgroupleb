@@ -2,7 +2,7 @@ import express, { type Request, type Response, type Router } from 'express';
 import crypto from 'node:crypto';
 import { asyncHandler } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
-import {
+import { applyMessageEdit,
   recordChatMessage,
   recordMessageStatus,
   upsertLeadFromForm,
@@ -222,7 +222,7 @@ async function handleYCloud(event: any): Promise<void> {
       logger.info('WhatsApp group message not mirrored', { group: m.groupId, type: m.type });
       return;
     }
-    if (!m?.from) return;
+    if (!m?.from || (await handledEdit(m))) return;
     const conversationId = await recordChatMessage({
       channel: 'WHATSAPP',
       externalId: m.from,
@@ -250,7 +250,7 @@ async function handleYCloud(event: any): Promise<void> {
     (history && event.whatsappMessage)
   ) {
     const m = event.whatsappMessage;
-    if (!m?.to || m.groupId) return;
+    if (!m?.to || m.groupId || (await handledEdit(m))) return;
     await recordChatMessage({
       channel: 'WHATSAPP',
       externalId: m.to,
@@ -270,6 +270,30 @@ async function handleYCloud(event: any): Promise<void> {
   }
 
   logger.info('YCloud webhook ignored', { type });
+}
+
+/**
+ * An edit names the message it changes and carries the new text
+ * (`edit.original_message_id`, `edit.message`). It updates that message and is
+ * not a new one: "[edit]" was once stored, and answered, as if the client had
+ * written again.
+ *
+ * True when there is nothing left to store. When the original never reached
+ * us, `msg` becomes the new text, so what they wrote is not lost.
+ */
+async function handledEdit(msg: any): Promise<boolean> {
+  if (msg.type !== 'edit') return false;
+  const edited = msg.edit?.message;
+  const originalId = msg.edit?.original_message_id ?? msg.edit?.originalMessageId;
+  const text = edited ? whatsAppText(edited) : '';
+  if (!text || /^\[\w+\]$/.test(text)) {
+    logger.warn('WhatsApp edit without readable text', { keys: Object.keys(msg.edit ?? msg).join(',') });
+    return true;
+  }
+  if (originalId && (await applyMessageEdit(String(originalId), text))) return true;
+  msg.type = 'text';
+  msg.text = { body: text };
+  return false;
 }
 
 /** Something readable for any message type — an image of a floor plan is still a message. */
@@ -352,7 +376,7 @@ async function handleWhatsApp(body: any): Promise<void> {
       );
 
       for (const msg of value.messages ?? []) {
-        if (!msg.from || !msg.id) continue;
+        if (!msg.from || !msg.id || (await handledEdit(msg))) continue;
         const conversationId = await recordChatMessage({
           channel: 'WHATSAPP',
           externalId: msg.from,
@@ -372,7 +396,7 @@ async function handleWhatsApp(body: any): Promise<void> {
       }
 
       for (const msg of value.message_echoes ?? []) {
-        if (!msg.to || !msg.id) continue;
+        if (!msg.to || !msg.id || (await handledEdit(msg))) continue;
         await recordChatMessage({
           channel: 'WHATSAPP',
           externalId: msg.to,

@@ -4,7 +4,8 @@ import { createText, isAiEnabled } from '../config/ai.js';
 import { aiBudget } from '../utils/ai-budget.js';
 import { logger } from '../utils/logger.js';
 import { normaliseMarket } from '../utils/market.js';
-import { cardCaption, cardsByRef, formatPrice, internationalCountries, marketNames, projectsNamedIn, propertyDetails, searchCatalogue, type Market } from './catalogue.service.js';
+import { cardCaption, cardsByRef, formatPrice, internationalCountries, marketNames, projectsClientNamed, projectsNamedIn, propertyDetails, propertyFacts, searchCatalogue, type Market } from './catalogue.service.js';
+import { AD_GREETING, askedBedrooms, asksPrice, claimsSeafront, outsideLink, PAUSED_BY_TEAM, plainHello, sizeName, sizeProblems } from '../utils/chat-text.js';
 import { recordListingsShared } from './deal-sync.service.js';
 import { getChatAiSettings, type ChatAiSettings } from './ai-settings.service.js';
 import { linkConversationToLead } from './messaging-intake.service.js';
@@ -64,7 +65,7 @@ const MAX_LISTINGS = 3;
 
 const pending = new Map<string, NodeJS.Timeout>();
 /** The pause reason that means a person switched it off — see standingBlock. */
-export const PAUSED_BY_TEAM = 'Paused by the team';
+export { PAUSED_BY_TEAM };
 /** The assistant's own pause bookkeeping must never undo a person switching it off. */
 const NOT_SWITCHED_OFF = { OR: [{ aiPausedReason: null }, { aiPausedReason: { not: PAUSED_BY_TEAM } }] };
 /** Tools whose result the model does not need to see before it can finish. */
@@ -646,7 +647,7 @@ async function rewriteLanguage(
  * name?" is 160 characters for "Hi! Your full name?". The prompt asks for
  * short; this catches what still comes out long or stock-phrased.
  */
-const BOT_PHRASES = /thank you (so much |very much )?for (reaching out|contacting|your interest|getting in touch|your time|your patience)|thanks for reaching out|i would be (happy|glad|delighted|more than happy) to|i'?d be (happy|glad|delighted) to|to get started|before we (dive|get started|proceed|go)|please (do not|don'?t) hesitate|feel free to|it is a pleasure|it'?s a pleasure to meet|nice to meet you, .{1,30}\. it|if you have any (other |further |more )?questions|is there anything else (i can|you)|i hope this (helps|message)|great question|you(?:'re| are) (?:very |most )?welcome, |just let me know|please let me know (?:whenever|if|once|what)|شكراً لتواصلك|شكرا لتواصلك|بكل سرور|لا تتردد/i;
+const BOT_PHRASES = /i(?: a|')m here to (?:help|assist)|find your next property|how (?:can|may) i (?:help|assist) you today|thank you (so much |very much )?for (reaching out|contacting|your interest|getting in touch|your time|your patience)|thanks for reaching out|i would be (happy|glad|delighted|more than happy) to|i'?d be (happy|glad|delighted) to|to get started|before we (dive|get started|proceed|go)|please (do not|don'?t) hesitate|feel free to|it is a pleasure|it'?s a pleasure to meet|nice to meet you, .{1,30}\. it|if you have any (other |further |more )?questions|is there anything else (i can|you)|i hope this (helps|message)|great question|you(?:'re| are) (?:very |most )?welcome, |just let me know|please let me know (?:whenever|if|once|what)|شكراً لتواصلك|شكرا لتواصلك|بكل سرور|لا تتردد/i;
 const BOT_LENGTH = 300;
 
 export function soundsLikeABot(text: string): string | null {
@@ -718,9 +719,6 @@ const NOTE_WORDS = new RegExp(
   ].join('|'),
   'iu'
 );
-
-/** The ready-made first message of a click-to-WhatsApp ad, as phones word it in each language. */
-const AD_GREETING = /can i get more info(?:rmation)? on this|i'?d like info on|مزيد من المعلومات حول هذا|quiero más información|plus d'informations sur|daha fazla bilgi/i;
 
 /**
  * The whole reply when a chat opens with a message WhatsApp would not show us
@@ -916,6 +914,7 @@ Hard rules:
 - Describe a property only as search_listings or get_property_details returned it — its name, its location and its price exactly as given. If a result is somewhere other than where the client asked, say so; never relabel it to match their request.
 - If a place or project name in a voice note is unclear, or is not one we have stock in, ask the client to confirm it before searching.
 - Only state facts about a property that search_listings or get_property_details returned, that the office's answers below give, or that a colleague has already told this client. Never invent or estimate a price, availability, yield, payment plan, delivery date, distance (to the sea or anything else: only distanceToSea from get_property_details) or legal detail — if it is not there, say a colleague will confirm it.
+- Say "seafront", "beachfront" or "first line" only if that property's own details say so. Close to the sea is not on it.
 - A yield or ROI is an estimate: always call it "expected", never what they "will get". Never say or hint that prices or values will rise, and never call a return guaranteed. In Lebanese say "yield" or "rent", not "3a2ed" or "2imat l 3a2ar".
 - Law, residency, visas, tax, ownership rules, opening a business: answer only from the office's answers below. Otherwise call ask_team and say a colleague will get back to them on that, and still answer the rest of what they asked. This is not a hand-off.
 - Never mention owners, sellers, developers' terms, commission, fees, discounts or anything about how PropGroup is paid. If asked, say a colleague will go through the details.
@@ -989,9 +988,14 @@ async function loadAttachment(mediaUrl: string): Promise<{ data: string; mimeTyp
  * the client waiting would both answer.
  */
 const inFlight = new Set<string>();
+/** Threads whose client wrote again while a reply was being written or sent. */
+const wroteMeanwhile = new Set<string>();
 
 async function run(conversationId: string, trigger: 'message' | 'sweep' | 'manual' | 'retry'): Promise<AutoReplyOutcome> {
   if (inFlight.has(conversationId)) {
+    // Their turn comes when this reply is done — dropped here, a question
+    // asked at that moment was never answered.
+    if (trigger === 'message' || trigger === 'retry') wroteMeanwhile.add(conversationId);
     return { sent: false, reason: 'The assistant is already answering this conversation.' };
   }
   inFlight.add(conversationId);
@@ -1013,6 +1017,7 @@ async function run(conversationId: string, trigger: 'message' | 'sweep' | 'manua
     return outcome;
   } finally {
     inFlight.delete(conversationId);
+    if (wroteMeanwhile.delete(conversationId) && !pending.has(conversationId)) scheduleAutoReply(conversationId, 1_000);
   }
 }
 
@@ -1061,7 +1066,8 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const since = new Date(Date.now() - DAY_MS);
   const loadRecent = () =>
     prisma.chatMessage.findMany({
-      where: { conversationId },
+      // An "[edit]" stored before edits were applied to their message says nothing.
+      where: { conversationId, type: { not: 'edit' } },
       orderBy: { sentAt: 'desc' },
       take: HISTORY_MESSAGES,
     });
@@ -1132,7 +1138,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     // A deleted message or a reaction is not something to answer, and must not
     // make the assistant hold back a reply that is already written.
     prisma.chatMessage.findFirst({
-      where: { conversationId, type: { notIn: ['revoke', 'reaction'] } },
+      where: { conversationId, type: { notIn: ['revoke', 'reaction', 'edit'] } },
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     });
@@ -1227,6 +1233,23 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
 
   const lead = conversation.lead;
 
+  // A project the client named themselves ("silk tower batumi 1 bedroom price").
+  const unansweredText = ordered.filter((m) => unansweredIds.has(m.id)).map((m) => m.body).join(' ').trim();
+  const clientNamed = await projectsClientNamed(unansweredText);
+  for (const n of clientNamed) offered.add(n.card.ref.toUpperCase());
+
+  // A post or page they shared from elsewhere, which cannot be opened from here.
+  // Once we have sent a property or a colleague has written, it is dealt with.
+  let sharedLink: string | null = null;
+  if (!clientNamed.length) {
+    let looked = 0;
+    for (const m of recent) {
+      if (m.direction === 'OUT' ? m.origin !== 'AI' || /\bPG-\d+/.test(m.body) : looked++ >= 4) break;
+      if (m.direction === 'IN') sharedLink ??= outsideLink(m.body);
+    }
+  }
+  const newLink = outsideLink(unansweredText);
+
   // Which country this is about. An ad settles it (the ad's market); so does
   // anything the client already said here. Otherwise it is the setting — by
   // default, ask. A client's stored market is NOT used: every client gets
@@ -1256,6 +1279,8 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       // An opening WhatsApp hid is almost always the advert's greeting (see openingUnreadable).
       : fromAd || trace.openingUnreadable || adGreeting
         ? adMarket
+        : clientNamed.length
+        ? clientNamed[0].market
         : settings.marketWhenUnknown === 'ask'
           ? null
           : settings.marketWhenUnknown;
@@ -1306,7 +1331,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
 
   // What the office would most like to sell, for a client who has not picked a
   // project. Only what is public and available right now makes the list.
-  const preferredCards = adProjects.length ? [] : await cardsByRef(settings.preferred.map((p) => p.ref));
+  const preferredCards = adProjects.length || clientNamed.length || sharedLink ? [] : await cardsByRef(settings.preferred.map((p) => p.ref));
   for (const c of preferredCards) offered.add(c.ref.toUpperCase());
   const pitchOf = new Map(settings.preferred.map((p) => [p.ref.toUpperCase(), p.pitch]));
   const priorityOrder = settings.preferred.map((p) => p.ref.toUpperCase());
@@ -1351,6 +1376,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
             : profileName
               ? `Their WhatsApp profile name ("${profileName}") is a handle, not a name — do not greet them with it.`
               : null,
+          'If all they said is hello, just greet them and ask their name, like "Hi! Nice to hear from you. What\'s your full name?" — never "I am here to help you find your next property".',
           'Mention the free call in a few words only if they came about a project or the advert; do not offer times yet.',
         ].filter(Boolean).join(' ')
       : 'If the client has just told you their name, record it with save_client_requirements (fullName) and continue straight away with what they came for — the details of the property or project from the advert, or the next useful question. If they did not give it, do not ask again; just help them.';
@@ -1380,7 +1406,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // even to one who asked about returns, the minimum and renting out. Two real
   // questions and it is due, once.
   const callDue =
-    callSlots.length > 0 && !bookedCall &&
+    callSlots.length > 0 && !bookedCall && !sharedLink &&
     ordered.filter((m) => m.direction === 'IN' && isRealQuestion(m)).length >= 2 &&
     !recent.some((m) => m.direction === 'OUT' && offersCall(m.body));
   const callChoices = callSlots.filter((_, i) => i % 3 !== 1).slice(0, 3).map((t) => describeCallTime(t, callPhone)).join('; ');
@@ -1390,8 +1416,33 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       ? `Free call (15 minutes, a WhatsApp call, Monday–Friday 10:00–18:00 Beirut time). When you offer it, suggest two or three of these times in the client's words, e.g. "Tomorrow at 11:00 or 16:00, or Thursday at 14:00 (Beirut time)?" — mention their own time when it is given in brackets. Only these times:\n${callSlots.map((t) => `- ${t.toISOString()} = ${describeCallTime(t, callPhone)}`).join('\n')}`
       : null;
 
+  // The price of the size they asked about. A project's "from" price is its
+  // smallest unit: a client asking for 1 and 2 bedrooms was quoted a studio's.
+  const lastRef = recent.map((m) => m.body.match(/\bPG-\d+/i)?.[0]).find(Boolean) ?? null;
+  const sizeQuestion = async (text: string) => {
+    const asked = askedBedrooms(text);
+    if (!asked.length) return null;
+    const ref = (await projectsClientNamed(text))[0]?.card.ref ?? (asksPrice(text) ? adProjects[0]?.ref ?? lastRef : null);
+    const facts = ref ? await propertyFacts(ref) : null;
+    return facts?.sizes.length ? { ...facts, asked, missing: asked.filter((n) => !facts.sizes.some((s) => s.bedrooms === n)) } : null;
+  };
+  let sizeAsked = await sizeQuestion(unansweredText);
+
   const context = [
     nameRule,
+    clientNamed.length
+      ? `They named ${clientNamed.map((n) => `${n.card.title} (${n.card.ref}), ${formatPrice(n.card)}`).join(' and ')}: answer about that. You can attach it with send_listings without searching.`
+      : null,
+    sizeAsked
+      ? `They asked about ${sizeAsked.asked.map(sizeName).join(' and ')} in ${sizeAsked.title}. Prices by size: ${sizeAsked.sizes.map((s) => `${sizeName(s.bedrooms)} from ${s.priceText}${s.area ? ` (${s.area} m²)` : ''}`).join('; ')}. Give the price of the size they asked for, never the project's "from" price instead.${sizeAsked.missing.length ? ` No ${sizeAsked.missing.map(sizeName).join(' or ')} is listed now: say a colleague will confirm it, and give no price for it.` : ''}`
+      : null,
+    sharedLink
+      ? `They sent a link you cannot open (${sharedLink.slice(0, 120)}). Never guess what it shows, and do not ask whether they want Lebanon or abroad. ${
+          firstReply
+            ? 'In this reply say you are checking that post with a colleague, and ask their name.'
+            : 'Unless they have told you which property it is, say you are checking it with a colleague and ask which property it shows: its name, or a screenshot.'
+        }`
+      : null,
     callRule,
     callDue
       ? 'Offer the free call in THIS reply: first answer what they asked, then, instead of any other question, offer the call with two or three of the times above, written like 11:00. You may go up to 60 words.'
@@ -1402,7 +1453,9 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       ? `What a colleague has already told this client, newest first. This is the office's word: treat it as fact, it wins over the catalogue where they differ, and if the client asks the same thing again give the same answer in your own words. Never contradict it:\n${teamSaid.map((m) => `- ${m.body.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}`
       : null,
     settings.guidance ? `Keep in mind (from the office):\n${settings.guidance}` : null,
-    !knownMarket && firstReply
+    !knownMarket && sharedLink
+      ? null
+      : !knownMarket && firstReply
       ? 'You do not know yet whether they want property in Lebanon or abroad. Do not ask in this reply: that is for after they give their name.'
       : knownMarket
       ? `This is about ${knownMarket === 'LEBANON' ? 'Lebanon' : `property abroad (${abroad})`} — do not ask which market unless they bring up the other.`
@@ -1444,7 +1497,6 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // stronger model: the cheap one answers it in a couple of seconds for a
   // fraction of the cost. Anything with a number, a voice note or real content
   // goes to the tier chosen in settings.
-  const unansweredText = ordered.filter((m) => unansweredIds.has(m.id)).map((m) => m.body).join(' ').trim();
   const simple =
     !hasVoice && unansweredText.length <= 40 && !/\d/.test(unansweredText) && !/\[\w+\]/.test(unansweredText);
   // The first reply only greets and asks the name, so it needs neither the
@@ -1476,10 +1528,17 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     return clean.text;
   };
   const aiStarted = Date.now();
+  // "Hello" and nothing else gets a hello back. Left to the model it was "I am
+  // here to help you find your next property. May I have your full name, please?"
+  const hellos = unansweredMessages.map((m) => (m.type === 'text' ? plainHello(m.body) : null));
+  const justHello = hellos.every(Boolean) && (language.expect === 'english' || language.expect === 'arabizi' || language.expect === 'latin');
   const fixedHello =
-    Boolean(trace.openingUnreadable) && !adText && !fromAd && !recent.some((m) => m.direction === 'OUT') &&
-    ordered.filter((m) => unansweredIds.has(m.id)).every((m) => NOT_RECEIVED.test(m.body));
-  if (fixedHello) reply = settings.replyStyle === 'latin_always' ? HELLO.arabizi : HELLO.plain;
+    (Boolean(trace.openingUnreadable) || justHello) && !adText && !fromAd && !recent.some((m) => m.direction === 'OUT') &&
+    (justHello || ordered.filter((m) => unansweredIds.has(m.id)).every((m) => NOT_RECEIVED.test(m.body)));
+  if (fixedHello) {
+    const arabizi = justHello ? hellos.includes('arabizi') : settings.replyStyle === 'latin_always';
+    reply = arabizi ? HELLO.arabizi : HELLO.plain;
+  }
   for (let step = 0; !fixedHello; step++) {
     const model = order[step];
     const lastChance = step === order.length - 1;
@@ -1739,9 +1798,19 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   // still promised rising prices, and never offered the call. Runs last, so
   // shortening cannot drop the offer again.
   if (!fixedHello) {
+    // A voice note is only known now that it has been heard.
+    if (!sizeAsked && heard.length) sizeAsked = await sizeQuestion([unansweredText, ...heard].join(' '));
+    // "Right on the seafront" about a project whose page says "walking distance".
+    const about = [...new Set([...toSend, ...clientNamed.map((n) => n.card.ref), ...adProjects.map((p) => p.ref), ...(lastRef ? [lastRef] : [])])].slice(0, 4);
+    const seaSource = claimsSeafront(reply) && about.length ? await Promise.all(about.map(propertyFacts)) : [];
+    const seaUnfounded = seaSource.some(Boolean) && !seaSource.some((f) => f && claimsSeafront(f.text));
     const needsOffer = (text: string) => callDue && !handoff && !pendingCall && !offersCall(text);
     const wrong = (text: string) => [
       ...salesProblems(text),
+      ...(sizeAsked ? sizeProblems(text, sizeAsked.asked, sizeAsked.sizes) : []),
+      ...(seaUnfounded && claimsSeafront(text)
+        ? ['Remove any claim that the property is on the seafront, beachfront, waterfront or first line: its page does not say so. Do not put a distance in its place.']
+        : []),
       ...(needsOffer(text)
         ? [`End by offering our free 15-minute WhatsApp call to go through the options, with two or three of these times, written like 11:00: ${callChoices}. Remove any other question.`]
         : []),
@@ -1814,20 +1883,28 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   reply = whatsappText(reply);
   const message = [reply, ...cards.map(cardCaption)].join('\n\n');
   const photo = cards.find((c) => c.image)?.image ?? undefined;
-  await sendReply(conversationId, message, 'AI', message.length <= CAPTION_LIMIT ? photo : undefined);
+  // What this reply had read. Anything that arrived after it is still waiting.
+  const readUpTo = new Date(Math.max(...recent.map((m) => m.createdAt.getTime())) + 1);
+  await sendReply(conversationId, message, 'AI', message.length <= CAPTION_LIMIT ? photo : undefined, readUpTo);
 
   // A question for a person. The tool is the model's call; the words are checked
   // too, because a colleague was once promised and nobody was told. The
   // assistant is not paused: it can still help with everything else.
   const askedNow = [unansweredText, ...heard].join(' ');
   const officeAnswers = settings.knowledge.some((k) => asksTheTeam(k.question));
-  if (!handoff && (teamQuestion || (asksTheTeam(askedNow) && !officeAnswers))) {
-    trace.askedTeam = teamQuestion || preview(askedNow);
+  // Told "a colleague will confirm": so a colleague has to know.
+  const forTeam = [
+    newLink && sharedLink ? `They sent a link the assistant cannot open. Which property is it? ${newLink}` : '',
+    sizeAsked?.missing.length ? `Price of a ${sizeAsked.missing.map(sizeName).join(' and ')} in ${sizeAsked.title} (none listed)` : '',
+    teamQuestion,
+  ].filter(Boolean).join(' · ');
+  if (!handoff && (forTeam || (asksTheTeam(askedNow) && !officeAnswers))) {
+    trace.askedTeam = preview(forTeam || askedNow);
     const { notifyTeam } = await import('./push.service.js');
     const { validAssignees } = await import('./assignment.service.js');
     const alert = {
       title: `Question for you: ${lead?.name || fullName || conversation.displayName || 'a client'}`,
-      body: teamQuestion || askedNow.slice(0, 300),
+      body: (forTeam || askedNow).slice(0, 300),
       url: `/admin/inbox?c=${conversationId}`,
       tag: `question-${conversationId}`,
       kind: 'needs_you' as const,

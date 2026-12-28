@@ -22,6 +22,7 @@ import { mapBuildingToProperty } from '../utils/property-mapper.js';
 
 export type { Market } from '../utils/market.js';
 import { countryLabel, type Market } from '../utils/market.js';
+import { namesProject, plain, type SizePrice } from '../utils/chat-text.js';
 export type Deal = 'SALE' | 'RENT';
 
 export interface CatalogueQuery {
@@ -288,17 +289,67 @@ export async function projectsNamedIn(text: string | null | undefined, market: M
 }
 
 /**
- * Lower-case letters and digits with single spaces, accents and punctuation
- * gone — so "Tonino Residence", "TONINO-RESIDENCE" and "Tonino  Résidence!"
- * in an ad all match the same project.
+ * The project a client named in their own words, in either market. Looser than
+ * `projectsNamedIn`: "silk tower batumi price" is about SILK TOWERS BATUMI.
  */
-function plain(text: string | null | undefined): string {
-  return (text ?? '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+export async function projectsClientNamed(text: string): Promise<Array<{ card: CatalogueCard; market: Market }>> {
+  if (!plain(text)) return [];
+  const found: Array<{ card: CatalogueCard; market: Market }> = [];
+  for (const market of ['INTERNATIONAL', 'LEBANON'] as const) {
+    for (const card of await loadMarket(market)) {
+      if (card.isProject && namesProject(text, card.title)) found.push({ card, market });
+    }
+  }
+  return found.slice(0, 2);
+}
+
+/** Units that cannot be sold to this client, whatever their listing says. */
+const HIDDEN_UNIT = new Set(['SOLD', 'RESERVED', 'OFF_MARKET', 'RENTED', 'OWNER_OCCUPIED']);
+const NOT_A_HOME = new Set(['SHOP', 'OFFICE', 'LAND_PARCEL']);
+
+/**
+ * What a reply about a property is checked against: the cheapest price of each
+ * size, and everything its page says. The "from" price is the smallest unit's:
+ * a client asking for a 1-bedroom was once quoted a studio's.
+ */
+export async function propertyFacts(ref: string): Promise<{ ref: string; title: string; sizes: SizePrice[]; text: string } | null> {
+  const building = await prisma.building.findFirst({
+    where: { ref: ref.trim().toUpperCase().replace(/^(PG-\d+)-\d+$/, '$1'), visibility: 'PUBLIC' },
+    include: FLAT_PROPERTY_INCLUDE,
+  });
+  const card = building ? toCard(building) : null;
+  if (!building || !card) return null;
+  const p = mapBuildingToProperty(building, { detail: true }) as Record<string, any>;
+  const rawUnits = new Map((building as any).units.map((u: any) => [u.id, u]));
+  const cheapest = new Map<number, SizePrice>();
+  for (const u of card.deal === 'SALE' ? (p.units as Array<Record<string, any>>) : []) {
+    const raw = rawUnits.get(u.id) as any;
+    if (u.availabilityStatus !== 'AVAILABLE' || HIDDEN_UNIT.has(raw?.lifecycle) || NOT_A_HOME.has(raw?.kind)) continue;
+    // With no bedroom count on file, only something studio-sized is a studio.
+    if (raw?.bedrooms == null && raw?.kind !== 'STUDIO' && !(u.area > 0 && u.area <= 45)) continue;
+    const listing = (raw?.listings ?? []).find((l: any) => l.intent !== 'FOR_RENT' && Number(l.price) > 0);
+    const options = (u.options as Array<Record<string, any>>)
+      .map((o) => ({ price: o.pricePerSqm * (u.area || 0), currency: o.currency }))
+      .filter((o) => o.price > 0)
+      .sort((a, b) => a.price - b.price);
+    const offer = listing ? { price: Number(listing.price), currency: listing.currency } : options[0];
+    if (!offer) continue;
+    const bedrooms = Number(u.bedrooms ?? 0);
+    const price = Math.round(offer.price);
+    const best = cheapest.get(bedrooms);
+    if (best && best.price <= price) continue;
+    const currency = offer.currency || card.currency;
+    cheapest.set(bedrooms, {
+      bedrooms, price, area: u.area || null,
+      priceText: `${currency === 'USD' ? '$' : `${currency} `}${price.toLocaleString('en-US')}`,
+    });
+  }
+  return {
+    ref: card.ref,
+    title: card.title,
+    sizes: [...cheapest.values()].sort((a, b) => a.bedrooms - b.bedrooms),
+    text: [p.title, p.shortDescription, p.description, ...(p.highlightedFeatures ?? [])].filter(Boolean).join('\n'),
+  };
 }
 
 const PERIOD: Record<string, string> = { MONTHLY: 'month', QUARTERLY: 'quarter', YEARLY: 'year' };
@@ -358,10 +409,9 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
     typeof text === 'string' && text.trim() ? (text.trim().length > max ? `${text.trim().slice(0, max)}…` : text.trim()) : undefined;
   const plan = (value: unknown) => (value == null ? undefined : clip(typeof value === 'string' ? value : JSON.stringify(value), 400));
 
-  const hiddenUnit = new Set(['SOLD', 'RESERVED', 'OFF_MARKET', 'RENTED', 'OWNER_OCCUPIED']);
   const rawUnits = new Map((building as any).units.map((u: any) => [u.id, u]));
   const units = (p.units as Array<Record<string, any>>)
-    .filter((u) => u.availabilityStatus === 'AVAILABLE' && !hiddenUnit.has((rawUnits.get(u.id) as any)?.lifecycle))
+    .filter((u) => u.availabilityStatus === 'AVAILABLE' && !HIDDEN_UNIT.has((rawUnits.get(u.id) as any)?.lifecycle))
     .slice(0, 15)
     .map((u) => {
       const raw = rawUnits.get(u.id) as any;
@@ -398,7 +448,7 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
   // "From $39,520" reads as the price of the project. It is one unit in one
   // finish, and a client asking "is the 39,500 furnished?" needs to hear which.
   const cheapest = (p.units as Array<Record<string, any>>)
-    .filter((u) => u.availabilityStatus === 'AVAILABLE' && !hiddenUnit.has((rawUnits.get(u.id) as any)?.lifecycle))
+    .filter((u) => u.availabilityStatus === 'AVAILABLE' && !HIDDEN_UNIT.has((rawUnits.get(u.id) as any)?.lifecycle))
     .flatMap((u) => (u.options as Array<Record<string, any>>).map((o) => ({ u, o, amount: o.pricePerSqm * (u.area || 0) })))
     .filter((x) => x.amount > 0)
     .sort((a, b) => a.amount - b.amount)[0];
