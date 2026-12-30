@@ -5,7 +5,12 @@ import { aiBudget } from '../utils/ai-budget.js';
 import { logger } from '../utils/logger.js';
 import { normaliseMarket } from '../utils/market.js';
 import { cardCaption, cardsByRef, formatPrice, internationalCountries, marketNames, projectsClientNamed, projectsNamedIn, propertyDetails, propertyFacts, searchCatalogue, type Market } from './catalogue.service.js';
-import { AD_GREETING, askedBedrooms, asksPrice, claimsSeafront, outsideLink, PAUSED_BY_TEAM, plainHello, sizeName, sizeProblems } from '../utils/chat-text.js';
+import {
+  AD_GREETING, askedBedrooms, asksPrice, asksRegistration, asksRent, claimsSeafront, looksUnfinished, mentionsPayment, outsideLink, PAUSED_BY_TEAM,
+  paymentProblems, plainHello, promisesColleague, repeatsPayment, sizeName, sizeProblems, YIELD_WORDING, yieldProblems,
+} from '../utils/chat-text.js';
+import { cut } from '../utils/text.js';
+import type { PushMessage } from './push.service.js';
 import { recordListingsShared } from './deal-sync.service.js';
 import { getChatAiSettings, type ChatAiSettings } from './ai-settings.service.js';
 import { linkConversationToLead } from './messaging-intake.service.js';
@@ -111,6 +116,13 @@ export function scheduleAutoReply(conversationId: string, delayMs: number = DEBO
     }, delayMs)
   );
 }
+
+/**
+ * How long to wait for the rest of what they are typing. "yess plzz" was
+ * answered, and "details for the payment", sent 11 seconds after it, answered
+ * again with the same terms.
+ */
+export const waitAfter = (text: string): number => (looksUnfinished(text) ? 10_000 : DEBOUNCE_MS);
 
 export interface AutoReplyOutcome {
   sent: boolean;
@@ -423,7 +435,7 @@ const TOOLS: ChatTool[] = [
   {
     name: 'ask_team',
     description:
-      'Alert the team to a question only a person can answer — legal, residency, visa, tax, ownership rules for foreigners, opening a business or company abroad — when the office\'s answers do not cover it. You stay in the conversation: answer whatever else they asked, and say a colleague will get back to them on this one.',
+      'Alert the team to a question only a person can answer — legal, residency, visa, tax, ownership rules for foreigners, opening a business or company abroad — when the office\'s answers do not cover it, or anything you tell the client a colleague will confirm (hidden fees, a missing price, the rent). You stay in the conversation: answer whatever else they asked, and say a colleague will get back to them on this one.',
     parameters: { type: 'object', properties: { question: { type: 'string', description: 'The question in one line of English, e.g. "Can a foreigner who owns an apartment in Batumi open a business there?"' } }, required: ['question'] },
   },
   {
@@ -479,7 +491,7 @@ const LEBANESE_WORDS = /\b(kifak|kifik|kifkon|shu|shou|chou|badde|baddi|baddak|b
  * stdio 39k", "Plz fi majel tefsir aktar", "Hkine plz" and "Ok tmm" all read as
  * English, and the reply check then rewrote a correct Lebanese answer into English.
  */
-const LEBANESE_SURE = /\b(sho|shu|shou|chou|kif|kifak|kifik|kifkon|baddi|badde|baddak|baddik|baddkon|bade|bdi|bde|hkine|hkini|ehkine|ehkini|tmm|tamam|mni7|ktir|kteer|aktar|majel|majal|mumkin|mmkn|momken|adesh|addesh|addeh|adde|lesh|hayda|hayde|heyda|halla|ya3ne|yaane|yani|tayeb|yalla|khalas|marhaba|ahla|ahlan|andak|andkon|ande|fiyi|fiye|fik|fiki|estesmar|istithmar)\b/i;
+const LEBANESE_SURE = /\b(sho|shu|shou|chou|kif|kifak|kifik|kifkon|baddi|badde|baddak|baddik|baddkon|bade|bdi|bde|hkine|hkini|ehkine|ehkini|tmm|tamam|mni7|ktir|kteer|aktar|majel|majal|haydee+|haydi|b\w{0,4}[ae]j+ar\w*|mumkin|mmkn|momken|adesh|addesh|addeh|adde|lesh|hayda|hayde|heyda|halla|ya3ne|yaane|yani|tayeb|yalla|khalas|marhaba|ahla|ahlan|andak|andkon|ande|fiyi|fiye|fik|fiki|estesmar|istithmar)\b/i;
 /**
  * Words that show a message really is English. Without one it is no evidence of
  * anything: a name ("Eliane azar"), "ok", "Hi" or "studio 39k" says nothing
@@ -621,12 +633,14 @@ export function languageProblem(text: string, expect: ReplyLanguage | null, name
 async function rewriteLanguage(
   text: string,
   expect: ReplyLanguage,
-  conversationId: string
+  conversationId: string,
+  /** What it answers: without it "ade btetajar" (what does it rent for) came back as "a very good write-up". */
+  clientSaid: string
 ): Promise<{ text: string; usd: number }> {
   const target = expect === 'latin' ? 'in LATIN letters — Lebanese Arabizi if it is Arabic, otherwise leave the language as it is' : `in ${LANGUAGE_NAME[expect]}${expect === 'english' || expect === 'french' ? ' only, with no Arabic or Lebanese words' : ''}`;
   const guide = expect === 'arabic' ? LEBANESE_ARABIC : expect === 'arabizi' || expect === 'latin' ? LEBANESE_LATIN : '';
   const session = new ChatSession(
-    `You correct WhatsApp messages written by a Lebanese real estate agency. Rewrite the message you are given ${target}. Keep its meaning and length, and keep every name, number, price, reference code and link exactly as they are. Output only the rewritten message.${guide ? `\n\n${guide}` : ''}`,
+    `You correct WhatsApp messages written by a Lebanese real estate agency. Rewrite the message you are given ${target}. Keep its meaning and length, and keep every name, number, price, reference code and link exactly as they are. Output only the rewritten message.${clientSaid ? `\n\nIt answers this message from the client, given only so you understand it: "${cut(clientSaid, 300)}"` : ''}${guide ? `\n\n${guide}` : ''}`,
     [],
     { feature: 'chat-reply', conversationId },
     chatModelOrder('economy')[0]
@@ -699,7 +713,7 @@ async function shortenReply(text: string, expect: ReplyLanguage | null, conversa
 function preview(text: string | null | undefined, max = 160): string | undefined {
   if (!text || process.env.LOG_CHAT_TEXT === 'false') return undefined;
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+  return flat.length > max ? `${cut(flat, max)}…` : flat;
 }
 
 const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -745,9 +759,7 @@ export const offersCall = (text: string): boolean => CALL_WORD.test(text) && /\b
 
 const PRICE_WORD = '(?:prices?|values?|capital|2imat|2imet|se3er|as3ar|l 3a2ar|prix|valeur)';
 const RISE_WORD = '(?:rise|rises|rising|increase|increases|grow|grows|growth|go(?:es)? up|going up|appreciat\\w+|ziyed[ae]?|ziyade|byezid|btzid|bitzid|yitla3|byetla3|btetla3|augment\\w+)';
-const PRICE_PROMISE = new RegExp(`\\b${PRICE_WORD}\\b.{0,30}\\b${RISE_WORD}\\b|\\b${RISE_WORD}\\b.{0,30}\\b${PRICE_WORD}\\b|\\bguaranteed\\b.{0,25}\\b(?:return|yield|rent|income|profit)|(?:زيادة|ارتفاع|رح يزيد|بيزيد).{0,20}(?:سعر|قيمة|أسعار)|(?:سعر|قيمة|أسعار).{0,20}(?:بيزيد|رح يزيد|رح ترتفع|بترتفع)`, 'i');
-const YIELD_WORD = /\byields?\b|\broi\b|\breturns?\b|\brendement\b|3a2ed|مردود|عائد/i;
-const HEDGED = /expect|estimat|around|about|approx|up to|not guaranteed|pr[eé]vu|environ|mish madmoun|mutawa22a3|metwa22a3|ta2riban|7awele|متوقع|تقريب|حوالي|مش مضمون/i;
+const PRICE_PROMISE = new RegExp(`\\b${PRICE_WORD}\\b.{0,30}\\b${RISE_WORD}\\b|\\b${RISE_WORD}\\b.{0,30}\\b${PRICE_WORD}\\b|(?<!not )\\bguaranteed\\b.{0,25}\\b(?:return|yield|rent|income|profit)|(?:زيادة|ارتفاع|رح يزيد|بيزيد).{0,20}(?:سعر|قيمة|أسعار)|(?:سعر|قيمة|أسعار).{0,20}(?:بيزيد|رح يزيد|رح ترتفع|بترتفع)`, 'i');
 
 /** What is wrong with how a reply sells, as corrections to make. Empty when it is fine. */
 export function salesProblems(text: string): string[] {
@@ -755,8 +767,7 @@ export function salesProblems(text: string): string[] {
   // "The price goes up with the finish" is about the units, not the market.
   const market = text.split(/(?<=[.!?؟])\s+|\n/).filter((x) => !/\b(?:finish|size|view|floor|turnkey|frame|bigger|larger|mse7a|tabe2)\b/i.test(x)).join(' ');
   if (PRICE_PROMISE.test(market)) out.push('Remove any claim that prices or values will rise, or that a return is guaranteed. Put nothing in its place.');
-  // "~12%" is how it was written the day a client was told they "will get" it.
-  if (YIELD_WORD.test(text) && /\d\s?%/.test(text) && !HEDGED.test(text)) out.push('Call the yield or ROI figure "expected" (an estimate), never something they will get.');
+  out.push(...yieldProblems(text));
   return out;
 }
 
@@ -915,9 +926,12 @@ Hard rules:
 - If a place or project name in a voice note is unclear, or is not one we have stock in, ask the client to confirm it before searching.
 - Only state facts about a property that search_listings or get_property_details returned, that the office's answers below give, or that a colleague has already told this client. Never invent or estimate a price, availability, yield, payment plan, delivery date, distance (to the sea or anything else: only distanceToSea from get_property_details) or legal detail — if it is not there, say a colleague will confirm it.
 - Say "seafront", "beachfront" or "first line" only if that property's own details say so. Close to the sea is not on it.
-- A yield or ROI is an estimate: always call it "expected", never what they "will get". Never say or hint that prices or values will rise, and never call a return guaranteed. In Lebanese say "yield" or "rent", not "3a2ed" or "2imat l 3a2ar".
+- Rental yield or ROI: never more than "${YIELD_WORDING}", whatever a page, a note or this conversation says; if a property's own figure is lower, give that one the same way. Never assure it, never what they "will get". Never say or hint that prices or values will rise, and never call a return guaranteed. In Lebanese say "yield" or "rent", not "3a2ed" or "2imat l 3a2ar".
 - Law, residency, visas, tax, ownership rules, opening a business: answer only from the office's answers below. Otherwise call ask_team and say a colleague will get back to them on that, and still answer the rest of what they asked. This is not a hand-off.
-- Never mention owners, sellers, developers' terms, commission, fees, discounts or anything about how PropGroup is paid. If asked, say a colleague will go through the details.
+- Payment plans: only the ones on that property's page, word for word in percentages and months. Never work out months, instalments or monthly amounts yourself, and never repeat terms you have just given.
+- Whenever you tell a client that a colleague will answer, confirm or send something, call ask_team with the question in the same turn.
+- "Tesjil" means registering the property in the buyer's name, not its finish or furnishing. "Ade btetajar" asks what it rents for.
+- Never mention owners, sellers, developers' terms, commission, PropGroup's fees, discounts or anything about how PropGroup is paid. If asked, say a colleague will go through the details.
 - Never negotiate, never confirm a viewing time (the free call is the only thing you book), never ask for ID or payment details.
 - A serious, pleasant buyer (name given, engaged, asking how to reserve, about the contract, a specific unit's availability, a call or a visit, or with a clear budget and timing) is someone the owner wants to close personally: call flag_ready_client once, and keep helping them as usual.
 - Hand off only when it is really needed: the client asks for a person right now, is upset, wants to negotiate or to book a viewing, or asks something that is neither in the search results nor on the property's page. Then call hand_off_to_team and tell them a member of the team will message them shortly.
@@ -1428,6 +1442,18 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   };
   let sizeAsked = await sizeQuestion(unansweredText);
 
+  // Payment, registration and rent: looked up for every such question, because
+  // an answer from memory is how "48 months" was made up.
+  const lastOut = recent.find((m) => m.direction === 'OUT') ?? null;
+  const justSaid = lastOut?.origin === 'AI' && Date.now() - lastOut.createdAt.getTime() < 2 * 60_000 ? lastOut.body : '';
+  const paymentAsked = mentionsPayment(unansweredText) || (looksUnfinished(unansweredText) && lastOut?.origin === 'AI' && mentionsPayment(lastOut.body));
+  const registrationAsked = asksRegistration(unansweredText);
+  const rentAsked = asksRent(unansweredText);
+  const topicRef = clientNamed[0]?.card.ref ?? lastRef ?? adProjects[0]?.ref ?? null;
+  const topic = topicRef && (paymentAsked || registrationAsked || rentAsked) ? await propertyFacts(topicRef) : null;
+  // The fee on file is Georgia's. With no property named, it applies when Georgia is all we sell abroad.
+  const inGeorgia = topic ? topic.country === 'GEORGIA' : knownMarket === 'INTERNATIONAL' && abroad === 'Georgia';
+
   const context = [
     nameRule,
     clientNamed.length
@@ -1436,6 +1462,20 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     sizeAsked
       ? `They asked about ${sizeAsked.asked.map(sizeName).join(' and ')} in ${sizeAsked.title}. Prices by size: ${sizeAsked.sizes.map((s) => `${sizeName(s.bedrooms)} from ${s.priceText}${s.area ? ` (${s.area} m²)` : ''}`).join('; ')}. Give the price of the size they asked for, never the project's "from" price instead.${sizeAsked.missing.length ? ` No ${sizeAsked.missing.map(sizeName).join(' or ')} is listed now: say a colleague will confirm it, and give no price for it.` : ''}`
       : null,
+    paymentAsked && topic
+      ? topic.plans.length
+        ? `Payment plan${topic.plans.length > 1 ? 's' : ''} for ${topic.title}, the only one${topic.plans.length > 1 ? 's' : ''} there ${topic.plans.length > 1 ? 'are' : 'is'}: ${topic.plans.map((x, i) => `${i + 1}) ${x}`).join('; ')}. Give exactly these terms and nothing else about months or percentages.`
+        : `No payment plan is on file for ${topic.title}: say a colleague will confirm it, and give no percentages or months.`
+      : null,
+    registrationAsked
+      ? inGeorgia && settings.registrationFee
+        ? `They ask about registration (tesjil) or extra fees. From the office: ${settings.registrationFee} Answer with that. If they ask whether it is included in the price and this does not say, say a colleague will confirm, and call ask_team.`
+        : 'They ask about registration (tesjil) or extra fees. Nothing is on file here: say a colleague will confirm the amount, and call ask_team. Do not answer with the finish or the price.'
+      : null,
+    rentAsked && topic
+      ? `They ask what it rents for. ${topic.rent ? `Average rent on file: ${topic.rent}, an estimate.` : `No rent amount is on file: give the yield as "${YIELD_WORDING}", say a colleague will share rent figures, and call ask_team.`}`
+      : null,
+    justSaid ? `You sent this moments ago: "${cut(justSaid.replace(/\s+/g, ' '), 300)}". Do not say any of it again: answer only what is new in their message.` : null,
     sharedLink
       ? `They sent a link you cannot open (${sharedLink.slice(0, 120)}). Never guess what it shows, and do not ask whether they want Lebanon or abroad. ${
           firstReply
@@ -1774,7 +1814,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   const problem = languageProblem(reply, language.expect, [lead?.name, profileName, fullName]);
   if (problem && language.expect) {
     trace.scriptFix = problem;
-    const fixed = await rewriteLanguage(reply, language.expect, conversationId);
+    const fixed = await rewriteLanguage(reply, language.expect, conversationId, [unansweredText, ...heard].join(' ').trim());
     trace.scriptFixed = languageProblem(fixed.text, language.expect) === null;
     reply = fixed.text;
     trace.usd = (spent() + fixed.usd).toFixed(4);
@@ -1802,11 +1842,18 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     if (!sizeAsked && heard.length) sizeAsked = await sizeQuestion([unansweredText, ...heard].join(' '));
     // "Right on the seafront" about a project whose page says "walking distance".
     const about = [...new Set([...toSend, ...clientNamed.map((n) => n.card.ref), ...adProjects.map((p) => p.ref), ...(lastRef ? [lastRef] : [])])].slice(0, 4);
-    const seaSource = claimsSeafront(reply) && about.length ? await Promise.all(about.map(propertyFacts)) : [];
+    const facts = (claimsSeafront(reply) || mentionsPayment(reply)) && about.length ? await Promise.all(about.map(propertyFacts)) : [];
+    const seaSource = claimsSeafront(reply) ? facts : [];
+    const plans = [...new Set(facts.flatMap((f) => f?.plans ?? []))];
+    // Terms a colleague gave this client, or the office wrote down, are as good as the page's.
+    const officeSaid = [...teamSaid.map((m) => m.body), settings.guidance, ...settings.knowledge.map((k) => k.answer), ...settings.preferred.map((x) => x.pitch)].join('\n');
     const seaUnfounded = seaSource.some(Boolean) && !seaSource.some((f) => f && claimsSeafront(f.text));
     const needsOffer = (text: string) => callDue && !handoff && !pendingCall && !offersCall(text);
     const wrong = (text: string) => [
       ...salesProblems(text),
+      ...(justSaid && repeatsPayment(text, justSaid)
+        ? ['The client was given these payment terms a moment ago. Remove every payment percentage and number of months; keep only what is new. If nothing is left, say in one short sentence that we can go through the payments with them on the call.']
+        : facts.some(Boolean) ? paymentProblems(text, plans, officeSaid) : []),
       ...(sizeAsked ? sizeProblems(text, sizeAsked.asked, sizeAsked.sizes) : []),
       ...(seaUnfounded && claimsSeafront(text)
         ? ['Remove any claim that the property is on the seafront, beachfront, waterfront or first line: its page does not say so. Do not put a distance in its place.']
@@ -1832,8 +1879,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
   if (internalNote(reply, notes)) {
     trace.heldNote = preview(reply);
     logger.warn('Auto-reply: held back a note written as a reply', { conversationId, text: preview(reply) });
-    const { notifyTeam } = await import('./push.service.js');
-    void notifyTeam({
+    await alertPerson(settings, leadId, {
       title: `${lead?.name || conversation.displayName || 'A client'} needs you`,
       body: 'The assistant could not write a proper reply, so nothing was sent.',
       url: `/admin/inbox?c=${conversationId}`,
@@ -1897,21 +1943,17 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     newLink && sharedLink ? `They sent a link the assistant cannot open. Which property is it? ${newLink}` : '',
     sizeAsked?.missing.length ? `Price of a ${sizeAsked.missing.map(sizeName).join(' and ')} in ${sizeAsked.title} (none listed)` : '',
     teamQuestion,
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(' · ') || (!pendingCall && promisesColleague(reply) ? askedNow : '');
   if (!handoff && (forTeam || (asksTheTeam(askedNow) && !officeAnswers))) {
     trace.askedTeam = preview(forTeam || askedNow);
-    const { notifyTeam } = await import('./push.service.js');
-    const { validAssignees } = await import('./assignment.service.js');
-    const alert = {
+    if (!leadId && settings.alertTo) leadId = (await linkConversationToLead(conversationId, {}))?.id ?? null;
+    await alertPerson(settings, leadId, {
       title: `Question for you: ${lead?.name || fullName || conversation.displayName || 'a client'}`,
-      body: (forTeam || askedNow).slice(0, 300),
+      body: cut(forTeam || askedNow, 300),
       url: `/admin/inbox?c=${conversationId}`,
       tag: `question-${conversationId}`,
-      kind: 'needs_you' as const,
-    };
-    const to = await validAssignees(settings.closers);
-    if (to.length) await Promise.all(to.map((userId) => notifyTeam(alert, { userId })));
-    else await notifyTeam(alert);
+      kind: 'needs_you',
+    });
   }
 
   // The client picked a time and has now been told: book it and tell whoever takes it.
@@ -1931,7 +1973,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       // Taken in the seconds since it was offered, or no card: a person sorts it out.
       trace.call = `failed: ${(err as Error).message}`;
       logger.warn('Auto-reply: the call the client picked could not be booked', { conversationId, at: pendingCall.at.toISOString(), error: (err as Error).message });
-      await notifyTeam({
+      await alertPerson(settings, leadId, {
         title: `Call not booked: ${who}`,
         body: `They picked ${describeCallTime(pendingCall.at, callPhone)} but it could not be booked (${(err as Error).message}). Please confirm a time with them.`,
         url: `/admin/inbox?c=${conversationId}`,
@@ -1957,8 +1999,7 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
       data: { aiPaused: true, aiPausedReason: handoffReason || 'It handed the conversation to the team', aiPausedAt: new Date() },
     });
     // The one moment a person is needed — say so on their phones.
-    const { notifyTeam } = await import('./push.service.js');
-    void notifyTeam({
+    await alertPerson(settings, leadId, {
       title: `${lead?.name || conversation.displayName || 'A client'} needs you`,
       body: handoffReason || 'The assistant handed this conversation to the team.',
       url: `/admin/inbox?c=${conversationId}`,
@@ -1996,6 +2037,26 @@ async function reply(conversationId: string, trigger: 'message' | 'sweep' | 'man
     reason: `Replied${cards.length ? ` with ${cards.length} propert${cards.length === 1 ? 'y' : 'ies'}` : ''}${handoff ? ' and handed over to the team' : ''}.`,
     trace,
   };
+}
+
+/**
+ * The assistant needs a person. Goes to whoever is chosen in the settings, who
+ * is also put on the client's card; else to the "serious clients" people; else
+ * to everyone. Never throws: the reply has already gone.
+ */
+async function alertPerson(settings: ChatAiSettings, leadId: string | null, message: PushMessage): Promise<void> {
+  try {
+    const { notifyPeople } = await import('./push.service.js');
+    const { validAssignees } = await import('./assignment.service.js');
+    const [person] = settings.alertTo ? await validAssignees([settings.alertTo]) : [];
+    if (person && leadId) {
+      const card = await prisma.lead.findUnique({ where: { id: leadId }, select: { assignees: true } });
+      if (card && !card.assignees.includes(person)) await prisma.lead.update({ where: { id: leadId }, data: { assignees: { push: person } } });
+    }
+    await notifyPeople(message, person ? [person] : await validAssignees(settings.closers));
+  } catch (err) {
+    logger.error('Could not alert the team', err, { leadId });
+  }
 }
 
 /** Whether every word of the name appears in what the client wrote or said. */

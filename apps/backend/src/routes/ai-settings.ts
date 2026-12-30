@@ -7,6 +7,7 @@ import type { AuthenticatedRequest } from '../types/index.js';
 import { chatAiEnabled } from '../config/chat-ai.js';
 import { aiBudget } from '../utils/ai-budget.js';
 import { getChatAiSettings, saveChatAiSettings } from '../services/ai-settings.service.js';
+import { calendarChanged } from '../services/google-calendar.service.js';
 import { validAssignees } from '../services/assignment.service.js';
 import { cardsByRef, formatPrice, searchCatalogue } from '../services/catalogue.service.js';
 import { canSendOn } from '../services/messaging-send.service.js';
@@ -85,7 +86,14 @@ const settingsSchema = z.object({
     .default([]),
   guidance: z.string().trim().max(3000).default(''),
   closers: z.array(z.string().max(60)).max(10).optional(),
-  calls: z.object({ enabled: z.boolean(), takenBy: z.string().max(60).nullable() }).optional(),
+  calls: z.object({
+    enabled: z.boolean(),
+    takenBy: z.string().max(60).nullable(),
+    guests: z.array(z.string().trim().toLowerCase().email('Calendar guests must be email addresses')).max(5).optional(),
+    daysOff: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60).optional(),
+  }).optional(),
+  alertTo: z.string().max(60).nullable().optional(),
+  registrationFee: z.string().trim().max(300).optional(),
   followUp: z
     .object({
       enabled: z.boolean().default(false),
@@ -124,11 +132,21 @@ router.put(
       followUp: data.followUp ?? before.followUp,
       closers: data.closers ? await validAssignees(data.closers) : before.closers,
       calls: data.calls
-        ? { enabled: data.calls.enabled, takenBy: data.calls.takenBy ? (await validAssignees([data.calls.takenBy]))[0] ?? null : null }
+        ? {
+            enabled: data.calls.enabled,
+            takenBy: data.calls.takenBy ? (await validAssignees([data.calls.takenBy]))[0] ?? null : null,
+            guests: [...new Set(data.calls.guests ?? before.calls.guests)],
+            // Days gone by are no use to anyone.
+            daysOff: [...new Set(data.calls.daysOff ?? before.calls.daysOff)].filter((d) => d >= new Date().toISOString().slice(0, 10)).sort(),
+          }
         : before.calls,
+      alertTo: data.alertTo === undefined ? before.alertTo : data.alertTo ? (await validAssignees([data.alertTo]))[0] ?? null : null,
+      registrationFee: data.registrationFee ?? before.registrationFee,
       switchedOnAt: switchedOn ? new Date().toISOString() : before.switchedOnAt,
     };
     await saveChatAiSettings(settings, authReq.user?.id);
+    // A new calendar guest goes onto what is already booked.
+    if (settings.calls.guests.join() !== before.calls.guests.join()) calendarChanged();
     await logAdminAction(
       'UPDATE_CHAT_AI_SETTINGS', 'SystemSetting', 'chat_ai_settings',
       { enabled: settings.enabled, audience: settings.audience, preferred: preferred.map((p) => p.ref) },

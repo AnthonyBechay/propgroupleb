@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { prisma } from '@propgroup/db';
 import { logger } from '../utils/logger.js';
 import { team } from './assignment.service.js';
-import { googleFetch, googleReady, GoogleError, saveSyncState, type SyncResult } from './google-account.service.js';
+import { getChatAiSettings } from './ai-settings.service.js';
+import { googleEmail, googleFetch, googleReady, GoogleError, saveSyncState, type SyncResult } from './google-account.service.js';
 
 /**
  * The CRM's bookings ↔ the company's Google Calendar.
@@ -38,7 +39,7 @@ export interface GoogleEvent {
   transparency?: string;
   start?: GoogleTime;
   end?: GoogleTime;
-  attendees?: Array<{ self?: boolean; responseStatus?: string }>;
+  attendees?: Array<{ email?: string; self?: boolean; responseStatus?: string }>;
   extendedProperties?: { private?: Record<string, string> };
 }
 
@@ -53,6 +54,8 @@ export interface Wanted {
   minutes: number;
   summary: string;
   description: string;
+  /** Invited, so the booking is on their own calendar too. */
+  guests: string[];
   hash: string;
 }
 
@@ -153,7 +156,9 @@ export async function bookings(from: Date, to?: Date): Promise<Booking[]> {
 }
 
 async function wantedEvents(from: Date): Promise<Wanted[]> {
-  const [rows, people] = await Promise.all([bookings(from), team()]);
+  const [rows, people, settings, own] = await Promise.all([bookings(from), team(), getChatAiSettings(), googleEmail()]);
+  // The connected account already has every event: it is the calendar they are made on.
+  const guests = settings.calls.guests.filter((g) => g !== own?.toLowerCase()).sort();
   const site = (process.env.FRONTEND_URL ?? '').split(',')[0].trim().replace(/\/+$/, '');
   return rows.map((b) => {
     const word = b.kind === 'CALL' ? 'Call' : b.market === 'LEBANON' ? 'Viewing' : 'Meeting';
@@ -168,8 +173,8 @@ async function wantedEvents(from: Date): Promise<Wanted[]> {
     ].filter(Boolean).join('\n');
     const key = `${b.kind}:${b.id}`;
     return {
-      key, kind: b.kind, id: b.id, leadId: b.leadId, start: b.start, minutes: b.minutes, summary, description,
-      hash: createHash('sha256').update(JSON.stringify([summary, description])).digest('hex').slice(0, 24),
+      key, kind: b.kind, id: b.id, leadId: b.leadId, start: b.start, minutes: b.minutes, summary, description, guests,
+      hash: createHash('sha256').update(JSON.stringify([summary, description, ...(guests.length ? [guests] : [])])).digest('hex').slice(0, 24),
     };
   });
 }
@@ -202,17 +207,31 @@ function body(w: Wanted, existing?: GoogleEvent | null) {
   const was = existing?.start?.dateTime && existing.end?.dateTime
     ? new Date(existing.end.dateTime).getTime() - new Date(existing.start.dateTime).getTime()
     : 0;
+  const had = (existing?.extendedProperties?.private?.guests ?? '').split(',').filter(Boolean);
   const end = new Date(w.start.getTime() + (was > 0 ? was : w.minutes * MINUTE));
   return {
     status: 'confirmed',
     summary: w.summary,
     description: w.description,
+    // An answer already given ("going") is kept, and so is anyone invited by
+    // hand in Google. Only guests we added ourselves are taken off again.
+    ...(w.guests.length || had.length
+      ? {
+          attendees: [
+            ...(existing?.attendees ?? []).filter((a) => !had.includes(a.email?.toLowerCase() ?? '') || w.guests.includes(a.email?.toLowerCase() ?? '')),
+            ...w.guests.filter((g) => !existing?.attendees?.some((a) => a.email?.toLowerCase() === g)).map((email) => ({ email })),
+          ],
+        }
+      : {}),
     // `date: null` clears an event someone turned into an all-day one.
     start: { dateTime: w.start.toISOString(), timeZone: TZ, ...(existing ? { date: null } : {}) },
     end: { dateTime: end.toISOString(), timeZone: TZ, ...(existing ? { date: null } : {}) },
-    extendedProperties: { private: { propgroup: '1', key: w.key, start: w.start.toISOString(), hash: w.hash, gone: '0' } },
+    extendedProperties: { private: { propgroup: '1', key: w.key, start: w.start.toISOString(), hash: w.hash, gone: '0', guests: w.guests.join(',') } },
   };
 }
+
+/** Guests hear about a booking that is still to come, not about a tidy-up of yesterday's. */
+const tell = (start: Date | null) => `sendUpdates=${start && start.getTime() > Date.now() ? 'all' : 'none'}`;
 
 const beirut = (at: Date) => new Intl.DateTimeFormat('en-GB', {
   timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -258,17 +277,17 @@ async function run(): Promise<string> {
     live.delete(id);
     switch (decide(w, event, now)) {
       case 'insert':
-        await googleFetch(API, { method: 'POST', body: { id, ...body(w) } });
+        await googleFetch(`${API}?${tell(w.start)}`, { method: 'POST', body: { id, ...body(w) } });
         tally.sent += 1;
         break;
       case 'write':
-        await googleFetch(`${API}/${id}`, { method: 'PATCH', body: body(w, event) });
+        await googleFetch(`${API}/${id}?${tell(w.start)}`, { method: 'PATCH', body: body(w, event) });
         tally.sent += 1;
         break;
       case 'move-in-crm': {
         const to = startOf(event!)!;
         if (await applyToCrm(w, to)) {
-          await googleFetch(`${API}/${id}`, { method: 'PATCH', body: body({ ...w, start: to }, event) });
+          await googleFetch(`${API}/${id}?${tell(to)}`, { method: 'PATCH', body: body({ ...w, start: to }, event) });
           tally.fromGoogle += 1;
         }
         break;
@@ -281,7 +300,7 @@ async function run(): Promise<string> {
   for (const [id, event] of live) {
     if (!isOurs(event) || decide(null, event, now) !== 'delete') continue;
     await googleFetch(`${API}/${id}`, { method: 'PATCH', body: { extendedProperties: { private: { gone: '1' } } } });
-    await googleFetch(`${API}/${id}`, { method: 'DELETE' });
+    await googleFetch(`${API}/${id}?${tell(startOf(event))}`, { method: 'DELETE' });
     tally.removed += 1;
   }
 

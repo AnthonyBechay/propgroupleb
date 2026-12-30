@@ -4,6 +4,7 @@ import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { recordChatMessage } from './messaging-intake.service.js';
 import { instagramToken } from './instagram-token.service.js';
+import { cut } from '../utils/text.js';
 
 /**
  * Sending a reply on a mirrored thread.
@@ -139,7 +140,7 @@ export async function sendReply(
     );
   }
 
-  const body = text.trim().slice(0, 4000);
+  const body = cut(text.trim(), 4000);
   if (!body) throw new AppError('Empty message', 400);
 
   const ref = `pg-${randomUUID()}`;
@@ -243,7 +244,7 @@ export async function sendTemplate(
     altMessageId: altId,
     direction: 'OUT',
     type: 'template',
-    body: text.slice(0, 4000),
+    body: cut(text, 4000),
     origin,
   });
   await prisma.chatMessage.updateMany({

@@ -22,7 +22,8 @@ import { mapBuildingToProperty } from '../utils/property-mapper.js';
 
 export type { Market } from '../utils/market.js';
 import { countryLabel, type Market } from '../utils/market.js';
-import { namesProject, plain, type SizePrice } from '../utils/chat-text.js';
+import { namesProject, plain, type SizePrice, MAX_YIELD, YIELD_WORDING } from '../utils/chat-text.js';
+import { cut } from '../utils/text.js';
 export type Deal = 'SALE' | 'RENT';
 
 export interface CatalogueQuery {
@@ -305,14 +306,54 @@ export async function projectsClientNamed(text: string): Promise<Array<{ card: C
 
 /** Units that cannot be sold to this client, whatever their listing says. */
 const HIDDEN_UNIT = new Set(['SOLD', 'RESERVED', 'OFF_MARKET', 'RENTED', 'OWNER_OCCUPIED']);
+const yieldOf = (inv: Record<string, any>): string | undefined => {
+  const figures = [inv.rentalYield, inv.expectedROI].map(Number).filter((n) => n > 0);
+  if (!figures.length) return undefined;
+  const lowest = Math.min(...figures);
+  return lowest >= MAX_YIELD ? YIELD_WORDING : `about ${lowest}% a year, an estimate based on market studies and not guaranteed`;
+};
 const NOT_A_HOME = new Set(['SHOP', 'OFFICE', 'LAND_PARCEL']);
+
+export interface PropertyFacts {
+  ref: string;
+  title: string;
+  country: string | null;
+  sizes: SizePrice[];
+  /** Every way to pay for it that is on file, each as one phrase. */
+  plans: string[];
+  /** Average monthly rent, only when the office entered one. */
+  rent: string | null;
+  text: string;
+}
+
+/** "30% down, the rest over 36 months", from the plans, the investment sheet, or failing both the finishes. */
+function paymentPlansOf(building: any, p: Record<string, any>): string[] {
+  const inv = (p.investmentData ?? {}) as Record<string, any>;
+  const out = new Set<string>();
+  for (const plan of building.paymentPlans ?? []) {
+    const terms = [
+      plan.downPaymentPct ? `${plan.downPaymentPct}% down` : null,
+      plan.months ? `${plan.downPaymentPct ? 'the rest' : 'paid'} over ${plan.months} months` : null,
+    ].filter(Boolean).join(', ');
+    const about = typeof plan.description === 'string' ? cut(plan.description.trim(), 160) : '';
+    if (terms || about) out.add([terms, about].filter(Boolean).join(' — '));
+  }
+  if (typeof inv.paymentPlan === 'string' && inv.paymentPlan.trim()) out.add(cut(inv.paymentPlan.trim(), 200));
+  if (out.size === 0) {
+    for (const u of p.units ?? []) for (const o of u.options ?? []) {
+      const share = Number(o.initialPayment);
+      if (share > 0 && share <= 100) out.add(`${share}% first payment`);
+    }
+  }
+  return [...out];
+}
 
 /**
  * What a reply about a property is checked against: the cheapest price of each
  * size, and everything its page says. The "from" price is the smallest unit's:
  * a client asking for a 1-bedroom was once quoted a studio's.
  */
-export async function propertyFacts(ref: string): Promise<{ ref: string; title: string; sizes: SizePrice[]; text: string } | null> {
+export async function propertyFacts(ref: string): Promise<PropertyFacts | null> {
   const building = await prisma.building.findFirst({
     where: { ref: ref.trim().toUpperCase().replace(/^(PG-\d+)-\d+$/, '$1'), visibility: 'PUBLIC' },
     include: FLAT_PROPERTY_INCLUDE,
@@ -347,7 +388,10 @@ export async function propertyFacts(ref: string): Promise<{ ref: string; title: 
   return {
     ref: card.ref,
     title: card.title,
+    country: p.country ?? null,
     sizes: [...cheapest.values()].sort((a, b) => a.bedrooms - b.bedrooms),
+    plans: paymentPlansOf(building, p),
+    rent: Number(p.investmentData?.averageRentPerMonth) > 0 ? `$${Math.round(Number(p.investmentData.averageRentPerMonth)).toLocaleString('en-US')} a month` : null,
     text: [p.title, p.shortDescription, p.description, ...(p.highlightedFeatures ?? [])].filter(Boolean).join('\n'),
   };
 }
@@ -406,13 +450,13 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
   const money = (n: unknown, currency = card.currency) =>
     typeof n === 'number' && n > 0 ? `${currency === 'USD' ? '$' : `${currency} `}${Math.round(n).toLocaleString('en-US')}` : null;
   const clip = (text: unknown, max: number) =>
-    typeof text === 'string' && text.trim() ? (text.trim().length > max ? `${text.trim().slice(0, max)}…` : text.trim()) : undefined;
+    typeof text === 'string' && text.trim() ? (text.trim().length > max ? `${cut(text.trim(), max)}…` : text.trim()) : undefined;
   const plan = (value: unknown) => (value == null ? undefined : clip(typeof value === 'string' ? value : JSON.stringify(value), 400));
 
   const rawUnits = new Map((building as any).units.map((u: any) => [u.id, u]));
   const units = (p.units as Array<Record<string, any>>)
     .filter((u) => u.availabilityStatus === 'AVAILABLE' && !HIDDEN_UNIT.has((rawUnits.get(u.id) as any)?.lifecycle))
-    .slice(0, 15)
+    .slice(0, 40)
     .map((u) => {
       const raw = rawUnits.get(u.id) as any;
       const listing = (raw?.listings ?? [])[0];
@@ -486,8 +530,8 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
         }))
       : undefined,
     investment: Object.values(inv).some((v) => v != null && v !== false && !(Array.isArray(v) && v.length === 0)) ? {
-      expectedROI: inv.expectedROI != null ? `${inv.expectedROI}% (estimate, not guaranteed)` : undefined,
-      expectedRentalYield: inv.rentalYield != null ? `${inv.rentalYield}% a year (estimate, not guaranteed)` : undefined,
+      // Never more than MAX_YIELD, whatever is on the page: the owner's rule for chats.
+      expectedRentalYield: yieldOf(inv),
       averageRentPerMonth: money(inv.averageRentPerMonth),
       minimumInvestment: money(inv.minInvestment),
       downPayment: inv.downPaymentPercentage != null ? `${inv.downPaymentPercentage}%` : undefined,

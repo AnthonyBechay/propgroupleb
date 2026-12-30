@@ -1,5 +1,6 @@
 import { prisma } from '@propgroup/db';
 import { logger } from '../utils/logger.js';
+import { cut } from '../utils/text.js';
 
 /**
  * What the chat assistant learns, written where the team will look for it.
@@ -218,7 +219,7 @@ export async function savePropertyOffer(
     pricePerSqm: num(raw.pricePerSqm, 1_000_000),
     bedrooms: typeof raw.bedrooms === 'number' && raw.bedrooms >= 0 && raw.bedrooms <= 30 ? Math.round(raw.bedrooms) : undefined,
     floor: typeof raw.floor === 'number' && raw.floor >= -5 && raw.floor <= 200 ? Math.round(raw.floor) : undefined,
-    details: typeof raw.details === 'string' ? raw.details.trim().slice(0, 2000) || undefined : undefined,
+    details: typeof raw.details === 'string' ? cut(raw.details.trim(), 2000) || undefined : undefined,
   };
 
   const conversation = await prisma.conversation.findUnique({

@@ -17,6 +17,7 @@
  *
  * Never call the Anthropic SDK directly elsewhere in this codebase.
  */
+import { wellFormed } from '../utils/text.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { prisma } from '@propgroup/db';
 import { assertAiBudget } from '../utils/ai-budget.js';
@@ -158,8 +159,9 @@ export async function createMessage(params: GuardedMessageParams) {
   const response = await client.messages.create({
     model: AI_MODEL,
     max_tokens: maxTokens,
-    ...(params.system ? { system: params.system } : {}),
-    messages: params.messages,
+    ...(params.system ? { system: wellFormed(params.system) } : {}),
+    // Half an emoji anywhere in the text and the whole request is refused.
+    messages: params.messages.map((m) => ({ ...m, content: wellFormed(m.content) })),
   });
 
   // Cost visibility: without this, a runaway loop is invisible until the bill.

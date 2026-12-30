@@ -3,11 +3,12 @@ import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { getChatAiSettings } from './ai-settings.service.js';
 import { team, validAssignees } from './assignment.service.js';
+import { holidayOn } from '../utils/holidays.js';
 import { calendarChanged, otherEvents, VIEWING_MIN } from './google-calendar.service.js';
 
 /**
  * The free call: 15 minutes on a WhatsApp call, Monday to Friday, 10:00–18:00
- * Beirut time. Offered by the assistant once a client is talking (rather than
+ * Beirut time, never on a public holiday. Offered by the assistant once a client is talking (rather than
  * pushing more properties at them), or booked by the team from the client card.
  *
  * A booked call is the client's next contact, marked CALL, with the person
@@ -52,6 +53,13 @@ function beirutDay(at: Date): { year: number; month: number; day: number; weekda
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
   return { year: Number(get('year')), month: Number(get('month')) - 1, day: Number(get('day')), weekday, minutes: Number(get('hour')) * 60 + Number(get('minute')) };
+}
+
+/** Why there are no calls that day: a public holiday, or a day off from the settings. */
+export function dayOff(at: Date, daysOff: string[]): string | null {
+  const d = beirutDay(at);
+  const iso = `${d.year}-${String(d.month + 1).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+  return holidayOn(d.year, d.month, d.day) ?? (daysOff.includes(iso) ? 'a day off' : null);
 }
 
 /** Inside call hours, on the quarter hour. */
@@ -159,13 +167,14 @@ export async function freeCallSlots(takerId: string, opts: { days?: number; perD
   const days = opts.days ?? 3;
   const perDay = opts.perDay ?? 3;
   const earliest = Date.now() + LEAD_TIME_MS;
+  const { daysOff } = (await getChatAiSettings()).calls;
   const result: Date[] = [];
   let cursor = opts.from && opts.from.getTime() > Date.now() ? opts.from : new Date();
   let found = 0;
   const busy = await busyTimes(takerId, cursor, new Date(cursor.getTime() + 15 * 24 * 60 * MINUTE));
   for (let i = 0; i < 14 && found < days; i++, cursor = new Date(cursor.getTime() + 24 * 60 * MINUTE)) {
     const d = beirutDay(cursor);
-    if (d.weekday < 1 || d.weekday > 5) continue;
+    if (d.weekday < 1 || d.weekday > 5 || dayOff(cursor, daysOff)) continue;
     const open = beirutTime(d.year, d.month, d.day, OPEN_HOUR, 0);
     const close = beirutTime(d.year, d.month, d.day, CLOSE_HOUR, 0);
     if (close.getTime() - CALL_MINUTES * MINUTE < earliest) continue;
@@ -202,6 +211,8 @@ export async function bookCall(
   if (Number.isNaN(at.getTime())) throw new AppError('That is not a valid time', 400);
   if (!isCallTime(at)) throw new AppError('Free calls are Monday to Friday, 10:00–18:00 Beirut time, on the quarter hour', 400);
   if (at.getTime() < Date.now()) throw new AppError('That time has already passed', 400);
+  const off = dayOff(at, (await getChatAiSettings()).calls.daysOff);
+  if (off) throw new AppError(`No calls that day: it is ${off}`, 400);
   const takerId = opts.takerId ? (await validAssignees([opts.takerId]))[0] : await callTaker();
   if (!takerId) throw new AppError('Nobody on the team can take calls yet', 409);
   const clash = await bookedWith(takerId, at, new Date(at.getTime() + CALL_MINUTES * MINUTE), leadId);

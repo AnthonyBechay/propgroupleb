@@ -217,6 +217,9 @@ export async function googleStatus() {
   };
 }
 
+/** The connected account's address. */
+export const googleEmail = async (): Promise<string | null> => (await read<Stored>(KEY))?.email ?? null;
+
 /** Connected, and Google still accepts us. */
 export async function googleReady(): Promise<boolean> {
   if (!googleConfigured()) return false;

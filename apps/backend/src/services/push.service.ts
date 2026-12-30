@@ -95,6 +95,16 @@ export async function notifyTeam(message: PushMessage, only?: { userId: string }
   }
 }
 
+/**
+ * Send to these people. If none of them has notifications on, everyone gets
+ * it instead: an alert that reaches no phone is a client nobody answers.
+ */
+export async function notifyPeople(message: PushMessage, userIds: string[]): Promise<void> {
+  const reachable = userIds.length ? await prisma.pushSubscription.count({ where: { userId: { in: userIds } } }).catch(() => 0) : 0;
+  if (!reachable) return notifyTeam(message);
+  await Promise.all(userIds.map((userId) => notifyTeam(message, { userId })));
+}
+
 /** A client wrote: tell the team, saying whether a person is needed. */
 export async function notifyInboundMessage(conversationId: string): Promise<void> {
   try {

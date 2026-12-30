@@ -7,6 +7,7 @@ import { asyncHandler } from '../utils/errors.js';
 import { AI_MODEL, aiFailureMessage, checkAiAccess, createText, isAiEnabled } from '../config/ai.js';
 import { logger } from '../utils/logger.js';
 import { countryLabel } from '../utils/market.js';
+import { cut } from '../utils/text.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import type { AuthenticatedRequest } from '../types/index.js';
 
@@ -69,7 +70,7 @@ function clamp(v: unknown, max: number): string | undefined {
   if (typeof v !== 'string') return undefined;
   const s = v.trim();
   if (!s) return undefined;
-  return s.length > max ? s.slice(0, max).trim() : s;
+  return cut(s, max).trim();
 }
 
 const AMENITY_LABELS: Array<[string, string]> = [
@@ -107,7 +108,7 @@ function buildingFacts(b: Record<string, unknown>): string {
     amenities.length && `Amenities: ${amenities.join(', ')}`,
     Array.isArray(b.highlightedFeatures) && b.highlightedFeatures.length &&
       `Highlights: ${(b.highlightedFeatures as string[]).join(', ')}`,
-    b.description && `Existing description: ${String(b.description).replace(/\s+/g, ' ').slice(0, 400)}`,
+    b.description && `Existing description: ${cut(String(b.description).replace(/\s+/g, ' '), 400)}`,
   ].filter(Boolean).join('\n');
 }
 

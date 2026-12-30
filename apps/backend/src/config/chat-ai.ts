@@ -13,6 +13,7 @@
  *
  * Called over plain HTTPS on purpose: no SDK dependency, no lockfile change.
  */
+import { wellFormed } from '../utils/text.js';
 import { prisma } from '@propgroup/db';
 import { assertAiBudget } from '../utils/ai-budget.js';
 import { logger } from '../utils/logger.js';
@@ -165,7 +166,8 @@ export class ChatSession {
               ...(this.tools.length ? { tools: [{ functionDeclarations: this.tools }] } : {}),
               ...(textOnly ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
               generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
-            }),
+              // Never half an emoji: it is not valid text and can fail the request.
+            }, (_key, value) => (typeof value === 'string' ? wellFormed(value) : value)),
             signal: AbortSignal.timeout(TIMEOUT_MS),
           }
         );

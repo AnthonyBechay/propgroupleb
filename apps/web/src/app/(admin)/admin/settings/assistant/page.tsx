@@ -41,8 +41,14 @@ interface Settings {
   followUp: FollowUp
   /** Who serious, ready-to-buy clients are sent to. Empty = everyone. */
   closers?: string[]
-  calls?: { enabled: boolean; takenBy: string | null }
+  calls?: Calls
+  /** Who is alerted when the assistant needs a person. Null = the serious-clients people, else everyone. */
+  alertTo?: string | null
+  /** What registering a property in Georgia costs. */
+  registrationFee?: string
 }
+
+interface Calls { enabled: boolean; takenBy: string | null; guests?: string[]; daysOff?: string[] }
 
 interface FollowUp {
   enabled: boolean
@@ -352,6 +358,8 @@ export default function AiSettingsPage() {
 
       <Closers value={settings.closers ?? []} onChange={(closers) => update({ closers })} />
 
+      <AlertTo value={settings.alertTo ?? null} onChange={(alertTo) => update({ alertTo })} />
+
       <FreeCalls value={settings.calls ?? { enabled: true, takenBy: null }} onChange={(calls) => update({ calls })} />
 
       <section className="bg-white border border-slate-200 rounded-xl p-4">
@@ -439,6 +447,16 @@ export default function AiSettingsPage() {
           onChange={(e) => update({ office: { ...settings.office, mapsUrl: e.target.value } })} className={field} />
         <input value={settings.office.phone ?? ''} maxLength={40} type="tel" inputMode="tel" placeholder="Office phone — e.g. +961 70 123 456"
           onChange={(e) => update({ office: { ...settings.office, phone: e.target.value } })} className={field} />
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-xl p-4">
+        <h2 className="text-sm font-semibold text-slate-900">Registration cost in Georgia (tesjil)</h2>
+        <p className="text-sm text-slate-600 mt-1">
+          Told to clients who ask about registration or extra fees. Add whether it is included in the price. Left empty, the
+          assistant says a colleague will confirm.
+        </p>
+        <input value={settings.registrationFee ?? ''} maxLength={300} aria-label="Registration cost in Georgia"
+          onChange={(e) => update({ registrationFee: e.target.value })} className={`${field} mt-3`} />
       </section>
 
       <section className="bg-white border border-slate-200 rounded-xl p-4">
@@ -612,13 +630,13 @@ export default function AiSettingsPage() {
 }
 
 /** Who gets the serious clients: flagged on the board, put on the card, pushed to their phone. */
-function FreeCalls({ value, onChange }: { value: { enabled: boolean; takenBy: string | null }; onChange: (v: { enabled: boolean; takenBy: string | null }) => void }) {
+function FreeCalls({ value, onChange }: { value: Calls; onChange: (v: Calls) => void }) {
   const team = useTeam()
   return (
     <section className="bg-white border border-slate-200 rounded-xl p-4">
       <h2 className="text-sm font-semibold text-slate-900">Free call</h2>
       <p className="text-xs text-slate-600 mt-1 mb-3">
-        A 15-minute WhatsApp call, Monday to Friday 10:00–18:00 Beirut time. Once a client is engaged (payment plans,
+        A 15-minute WhatsApp call, Monday to Friday 10:00–18:00 Beirut time, never on a Lebanese public holiday. Once a client is engaged (payment plans,
         comparing options, how to buy), the assistant offers two or three free times instead of more properties and books
         the one they pick. It shows on the client card and in Today, the person taking it is notified when it is booked and
         10 minutes before, and nobody is booked twice for the same time. The client gets no automatic reminder.
@@ -645,6 +663,58 @@ function FreeCalls({ value, onChange }: { value: { enabled: boolean; takenBy: st
           </select>
         </label>
       )}
+      <label className="mt-3 block text-sm text-slate-900">
+        Also show calls and viewings on these Google Calendars
+        <input
+          type="text" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          defaultValue={(value.guests ?? []).join(', ')}
+          onChange={(e) => onChange({ ...value, guests: splitList(e.target.value) })}
+          placeholder="name@gmail.com, office@gmail.com"
+          className={`${field} mt-1`}
+        />
+        <span className="block text-xs text-slate-600 mt-1">
+          They are invited to every booking, with the client&apos;s name and WhatsApp. The Google account connected in Settings already has them.
+        </span>
+      </label>
+      <label className="mt-3 block text-sm text-slate-900">
+        Extra days off
+        <input
+          type="text"
+          defaultValue={(value.daysOff ?? []).join(', ')}
+          onChange={(e) => onChange({ ...value, daysOff: splitList(e.target.value) })}
+          placeholder="2026-12-31, 2027-03-12"
+          className={`${field} mt-1`}
+        />
+        <span className="block text-xs text-slate-600 mt-1">
+          Year-month-day, separated by commas. Public holidays are already off; Eid can move by a day, so add it here when it does.
+        </span>
+      </label>
+    </section>
+  )
+}
+
+const splitList = (text: string) => text.split(/[\s,;]+/).filter(Boolean)
+
+/** One person for everything the assistant cannot answer itself. */
+function AlertTo({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const team = useTeam()
+  if (team.length === 0) return null
+  return (
+    <section className="bg-white border border-slate-200 rounded-xl p-4">
+      <h2 className="text-sm font-semibold text-slate-900">Questions for the team go to</h2>
+      <p className="text-xs text-slate-600 mt-1 mb-3">
+        When the assistant cannot answer, hands a chat over, or tells a client that a colleague will confirm something, this
+        person is notified and put on the client&apos;s card. If they have not turned notifications on, everyone is notified.
+      </p>
+      <select
+        aria-label="Questions for the team go to"
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+        className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm"
+      >
+        <option value="">The people in “Serious clients go to”</option>
+        {team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select>
     </section>
   )
 }

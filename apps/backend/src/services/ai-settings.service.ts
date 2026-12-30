@@ -133,7 +133,22 @@ export interface ChatAiSettings {
    * call-booking.service.ts): whether the assistant offers and books it, and
    * who takes it. Null = the first "serious clients" person, else the first admin.
    */
-  calls: { enabled: boolean; takenBy: string | null };
+  calls: {
+    enabled: boolean;
+    takenBy: string | null;
+    /** Also invited to every call and viewing, so it shows on their own Google Calendar. */
+    guests: string[];
+    /** Extra days without calls, "2027-03-12". Public holidays are already off (utils/holidays.ts). */
+    daysOff: string[];
+  };
+  /**
+   * Who is alerted, and put on the card, when the assistant needs a person: a
+   * question it cannot answer, a hand-off, "a colleague will confirm".
+   * Null = the "serious clients" people, else the whole team.
+   */
+  alertTo: string | null;
+  /** What registering a property in Georgia ("tesjil") costs, told to clients who ask. */
+  registrationFee: string;
 }
 
 export function defaultChatAiSettings(): ChatAiSettings {
@@ -151,7 +166,11 @@ export function defaultChatAiSettings(): ChatAiSettings {
     knowledge: [],
     guidance: '',
     closers: [],
-    calls: { enabled: true, takenBy: null },
+    calls: { enabled: true, takenBy: null, guests: [], daysOff: [] },
+    alertTo: null,
+    // Public Registry of Georgia, checked December 2026: 270 GEL in one working
+    // day, 350 GEL the same day (150 GEL in four), at about 2.6 GEL to the dollar.
+    registrationFee: 'About $100–150, paid once, to register the property in your name at the Public Registry of Georgia.',
     followUp: {
       enabled: false,
       afterDays: 7,
@@ -166,6 +185,8 @@ export function defaultChatAiSettings(): ChatAiSettings {
 
 const oneOf = <T extends string | number>(value: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string') : []);
 
 export async function getChatAiSettings(): Promise<ChatAiSettings> {
   const row = await prisma.systemSetting.findUnique({ where: { key: KEY } });
@@ -208,7 +229,11 @@ export async function getChatAiSettings(): Promise<ChatAiSettings> {
     calls: {
       enabled: typeof saved.calls?.enabled === 'boolean' ? saved.calls.enabled : d.calls.enabled,
       takenBy: typeof saved.calls?.takenBy === 'string' ? saved.calls.takenBy : null,
+      guests: strings(saved.calls?.guests),
+      daysOff: strings(saved.calls?.daysOff),
     },
+    alertTo: typeof saved.alertTo === 'string' ? saved.alertTo : null,
+    registrationFee: typeof saved.registrationFee === 'string' ? saved.registrationFee : d.registrationFee,
     followUp: {
       enabled: typeof followUp.enabled === 'boolean' ? followUp.enabled : d.followUp.enabled,
       afterDays: oneOf(followUp.afterDays, [3, 5, 7, 14] as const, d.followUp.afterDays),

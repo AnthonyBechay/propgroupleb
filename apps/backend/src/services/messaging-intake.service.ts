@@ -8,6 +8,7 @@ import { describeAd } from './meta-ads.service.js';
 import { reportLeadStage } from './meta-conversions.service.js';
 import { instagramToken } from './instagram-token.service.js';
 import { normaliseMarket, type Market } from '../utils/market.js';
+import { cut } from '../utils/text.js';
 
 /**
  * Turning Meta webhook deliveries into inbox threads and CRM clients.
@@ -161,7 +162,7 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
       where: {
         direction: 'OUT',
         origin: { in: ['AI', 'CRM'] },
-        body: event.body.slice(0, 4000),
+        body: cut(event.body, 4000),
         sentAt: { gte: new Date(Date.now() - 3 * 60 * 1000) },
         conversation: { channel: event.channel, externalId },
       },
@@ -169,7 +170,7 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
     });
     if (twin) return null;
   }
-  const preview = event.body.slice(0, 140);
+  const preview = cut(event.body, 140);
 
   let conversation = await prisma.conversation.findUnique({
     where: { channel_externalId: { channel: event.channel, externalId } },
@@ -242,7 +243,7 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
       direction: event.direction,
       externalId: event.messageId,
       type: event.type,
-      body: event.body.slice(0, 4000),
+      body: cut(event.body, 4000),
       mediaId: event.mediaId ?? null,
       origin: inbound ? null : event.origin ?? null,
       sentAt,
@@ -289,7 +290,7 @@ export async function recordChatMessage(event: ChatEvent): Promise<string | null
     client: conversation.leadId ?? 'none',
     // What was said, so a shared log can be read as the conversation it was.
     ...(process.env.LOG_CHAT_TEXT !== 'false' && event.type === 'text' && !event.history
-      ? { text: event.body.replace(/\s+/g, ' ').slice(0, 120) }
+      ? { text: cut(event.body.replace(/\s+/g, ' '), 120) }
       : {}),
   });
 
@@ -396,11 +397,11 @@ export async function applyMessageEdit(originalId: string, text: string): Promis
     select: { id: true, body: true, conversationId: true },
   });
   if (!original) return false;
-  const body = text.slice(0, 4000);
+  const body = cut(text, 4000);
   await prisma.chatMessage.update({ where: { id: original.id }, data: { body } });
   await prisma.conversation.updateMany({
-    where: { id: original.conversationId, lastPreview: original.body.slice(0, 140) },
-    data: { lastPreview: body.slice(0, 140) },
+    where: { id: original.conversationId, lastPreview: cut(original.body, 140) },
+    data: { lastPreview: cut(body, 140) },
   });
   logger.info('Chat message edited', { conversation: original.conversationId });
   return true;
@@ -548,7 +549,7 @@ async function createLeadFromChat(event: ChatEvent, externalId: string): Promise
       adLabel: event.referral?.label ?? null,
       ctwaClid: event.referral?.ctwaClid ?? null,
       wabaId: event.referral?.wabaId ?? null,
-      notes: event.body.slice(0, 4000),
+      notes: cut(event.body, 4000),
       contactIntervalDays: 3,
     },
   });

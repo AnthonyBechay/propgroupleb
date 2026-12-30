@@ -2,6 +2,7 @@ import { cache } from 'react'
 import { permanentRedirect, redirect } from 'next/navigation'
 import { resolveListingSlug } from '@/lib/resolve-listing'
 import { normalizeApiUrl, normalizeFileUrl } from '@/lib/utils/api-url'
+import { seoDescription, seoTitle } from '@/lib/seo-text'
 import type { Listing } from '@/types'
 import { ListingIntent } from '@/types'
 import {
@@ -43,12 +44,13 @@ export async function generateMetadata({ params }: PageProps) {
   const loc = locationString(building)
   const baseTitle = listing.headline ?? building?.title ?? 'Property'
   // Prefer the (AI-generated) building meta, then fall back to derived copy.
-  const title = building?.metaTitle ?? `${baseTitle} — ${loc}`
-  const description =
-    building?.metaDescription ??
-    listing.description ??
-    building?.shortDescription ??
-    `${baseTitle} for ${listing.intent === ListingIntent.FOR_RENT ? 'rent' : 'sale'} in ${loc}. Explore details, photos and pricing on PropGroup.`
+  const title = seoTitle(building?.metaTitle || `${baseTitle} — ${loc}`)
+  const description = seoDescription(
+    building?.metaDescription ||
+    listing.description ||
+    building?.shortDescription ||
+    `${baseTitle} for ${listing.intent === ListingIntent.FOR_RENT ? 'rent' : 'sale'} in ${loc}. Explore details, photos and pricing on PropGroup.`,
+  )
 
   const canonical = `${SITE_URL}/listings/${slug}`
   const rawImage = building?.images?.[0] ?? listing.unit?.images?.[0]
@@ -63,7 +65,7 @@ export async function generateMetadata({ params }: PageProps) {
   ].filter(Boolean) as string[]
 
   return {
-    title,
+    title: { absolute: title },
     description,
     keywords,
     alternates: { canonical },

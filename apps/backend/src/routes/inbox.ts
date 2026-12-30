@@ -18,6 +18,7 @@ import { recordListingsShared } from '../services/deal-sync.service.js';
 import { normaliseMarket } from '../utils/market.js';
 import { markWebsiteItemsHandled } from '../services/website-items.service.js';
 import { claimIfUnassigned } from '../services/assignment.service.js';
+import { cut } from '../utils/text.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CRM inbox — WhatsApp and Instagram threads mirrored from Meta's webhooks
@@ -210,7 +211,7 @@ router.post(
     // the client typed goes into the free-text line, not into `areas`.
     const asking = [suggestion.summary, patch.area ? `Area: ${patch.area}` : null].filter(Boolean).join(' · ');
     if (asking && asking !== lead.askingFor) {
-      data.askingFor = asking.slice(0, 200);
+      data.askingFor = cut(asking, 200);
       note('Asking for', lead.askingFor, asking);
     }
 

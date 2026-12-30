@@ -8,7 +8,7 @@ import { applyMessageEdit,
   upsertLeadFromForm,
   type AdReferral,
 } from '../services/messaging-intake.service.js';
-import { scheduleAutoReply } from '../services/auto-reply.service.js';
+import { scheduleAutoReply, waitAfter } from '../services/auto-reply.service.js';
 import { notifyInboundMessage } from '../services/push.service.js';
 
 /**
@@ -238,7 +238,7 @@ async function handleYCloud(event: any): Promise<void> {
       history,
     });
     if (conversationId && !history) {
-      scheduleAutoReply(conversationId);
+      scheduleAutoReply(conversationId, waitAfter(m.type === 'text' ? m.text?.body ?? '' : ''));
       void notifyInboundMessage(conversationId);
     }
     return;
@@ -390,7 +390,7 @@ async function handleWhatsApp(body: any): Promise<void> {
           referral: whatsAppReferral(msg),
         });
         if (conversationId) {
-          scheduleAutoReply(conversationId);
+          scheduleAutoReply(conversationId, waitAfter(msg.type === 'text' ? msg.text?.body ?? '' : ''));
           void notifyInboundMessage(conversationId);
         }
       }
@@ -449,7 +449,7 @@ async function handleInstagram(body: any): Promise<void> {
         referral: ad?.ad_id ? { adId: String(ad.ad_id), label: ad.ads_context_data?.ad_title ?? null } : null,
       });
       if (conversationId && !echo) {
-        scheduleAutoReply(conversationId);
+        scheduleAutoReply(conversationId, waitAfter(message.text ?? ''));
         void notifyInboundMessage(conversationId);
       }
     }
