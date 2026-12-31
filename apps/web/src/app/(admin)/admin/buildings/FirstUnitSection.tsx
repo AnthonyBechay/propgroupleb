@@ -247,7 +247,7 @@ export function FirstUnitSection({
                 )}
               </FieldGrid>
 
-              <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="space-y-4 rounded-xl border border-slate-300 bg-slate-50 p-4">
                 <Toggle
                   checked={listing.negotiable}
                   onChange={(v) => onListing({ negotiable: v })}

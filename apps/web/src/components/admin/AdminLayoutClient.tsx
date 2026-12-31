@@ -79,11 +79,11 @@ export function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-200/70">
       <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
       <div className="lg:pl-64">
         <AdminHeader onOpenNav={() => setNavOpen(true)} />
-        <main className="py-4 sm:py-6">
+        <main className="py-3 sm:py-4">
           {/* `min-w-0` stops a wide table or the CRM board from forcing the
               whole shell wider than the viewport on a phone. */}
           <div className="mx-auto min-w-0 max-w-[1600px] px-4 sm:px-5 lg:px-8">

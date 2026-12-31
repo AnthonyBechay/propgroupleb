@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 export interface Crumb { label: string; href?: string }
 
 export function PageHeader({
-  title, description, backHref, backLabel, crumbs, actions, meta, className,
+  title, description, backHref, backLabel, crumbs, actions, meta, className, compact,
 }: {
   title: React.ReactNode
   description?: React.ReactNode
@@ -34,19 +34,21 @@ export function PageHeader({
   /** Badges / reference codes shown next to the title. */
   meta?: React.ReactNode
   className?: string
+  /** Less room above the first section, for long forms. */
+  compact?: boolean
 }) {
   return (
-    <div className={cn('mb-6', className)}>
+    <div className={cn(compact ? 'mb-3' : 'mb-6', className)}>
       {crumbs && crumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className="mb-2">
-          <ol className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+          <ol className="flex flex-wrap items-center gap-1 text-xs text-slate-600">
             {crumbs.map((c, i) => (
               <li key={`${c.label}-${i}`} className="flex items-center gap-1">
                 {i > 0 && <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />}
                 {c.href ? (
                   <Link href={c.href} className="transition-colors hover:text-slate-700">{c.label}</Link>
                 ) : (
-                  <span className="text-slate-500">{c.label}</span>
+                  <span>{c.label}</span>
                 )}
               </li>
             ))}
@@ -54,26 +56,27 @@ export function PageHeader({
         </nav>
       )}
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
+      {/* Compact keeps the buttons on the title's row, at the right, however long the title is. */}
+      <div className={cn('flex flex-wrap items-start justify-between gap-3', compact && 'lg:flex-nowrap')}>
+        <div className={cn('flex min-w-0 items-start gap-3', compact && 'flex-1 basis-full lg:basis-0')}>
           {backHref && (
             <Link
               href={backHref}
               aria-label={backLabel ?? 'Back'}
-              className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-white hover:text-slate-900"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-bold text-slate-900 sm:text-2xl">{title}</h1>
+              <h1 className={cn('truncate text-xl font-bold text-slate-900', !compact && 'sm:text-2xl')}>{title}</h1>
               {meta}
             </div>
-            {description && <p className="mt-1 max-w-prose text-sm leading-relaxed text-slate-500">{description}</p>}
+            {description && <p className={cn('max-w-prose text-sm text-slate-600', compact ? 'leading-snug' : 'mt-1 leading-relaxed')}>{description}</p>}
           </div>
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className={cn('flex flex-wrap items-center gap-2', compact && 'lg:shrink-0')}>{actions}</div>}
       </div>
     </div>
   )
@@ -108,8 +111,8 @@ export function FormSection({
       className={cn(
         // Generous padding on purpose. At `p-4` the fields touched the border
         // and nine of these stacked read as one undifferentiated wall of inputs.
-        'scroll-mt-24 rounded-2xl border p-5 sm:p-7',
-        tone === 'muted' ? 'border-slate-200 bg-slate-50/60' : 'border-slate-200 bg-white',
+        'scroll-mt-24 rounded-2xl border p-5 shadow-sm sm:p-7',
+        tone === 'muted' ? 'border-slate-300 bg-slate-50' : 'border-slate-300 bg-white',
         className,
       )}
     >
@@ -153,7 +156,7 @@ export function Disclosure({
 }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+    <div className="rounded-xl border border-slate-300 bg-slate-50">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -221,7 +224,7 @@ export function SectionNav({ sections, className }: { sections: SectionLink[]; c
     // form, so "sticky" had no room to stick and it scrolled away with the page.
     // Capped to the screen and scrollable itself, in case the list runs long.
     <nav className={cn('sticky top-24 hidden max-h-[calc(100vh-7rem)] w-56 shrink-0 self-start overflow-y-auto lg:block', className)} aria-label="Form sections">
-      <ul className="space-y-0.5 border-l border-slate-200">
+      <ul className="space-y-0.5 border-l border-slate-300">
         {sections.map((s) => {
           const on = active === s.id
           return (
@@ -237,7 +240,7 @@ export function SectionNav({ sections, className }: { sections: SectionLink[]; c
                   '-ml-px flex items-center gap-2.5 border-l-2 py-2 pl-4 text-sm transition-colors',
                   on
                     ? 'border-slate-800 font-medium text-slate-900'
-                    : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800',
+                    : 'border-transparent text-slate-600 hover:border-slate-400 hover:text-slate-800',
                 )}
               >
                 {s.icon && <s.icon className="h-3.5 w-3.5 shrink-0" />}
@@ -297,7 +300,7 @@ export function SaveBar({
         // A card rather than a full-bleed strip: this sits inside a column that
         // may have a section nav beside it, and a bar that bleeds past its own
         // column runs underneath the nav.
-        'sticky bottom-3 z-30 mt-6 rounded-xl border border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur',
+        'sticky bottom-3 z-30 mt-6 rounded-xl border border-slate-300 bg-white/95 px-4 py-3 shadow-lg backdrop-blur',
         'mb-[max(0.25rem,env(safe-area-inset-bottom))]',
       )}
     >

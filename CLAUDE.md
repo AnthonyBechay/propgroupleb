@@ -932,7 +932,10 @@ Two mechanisms coexist in `routes/share.ts`:
 1. **`ShareToken` table** (current) — supports `PROPERTY`, `UNIT`, `UNIT_OPTION` scope; revocable; audit-logged.
 2. **Legacy `Property.shareToken` column** — single property-level token, still honored as a fallback for previously shared links.
 
-When generating new share links, always go through the `ShareToken` table. Don't extend the legacy field.
+The back office **no longer creates** share links: "Export / share" and the
+proposal page were removed at the owner's request (Client documents do that job).
+`GET /api/share/:token` and `/share/<token>` stay, because clients still hold links;
+`DELETE` revokes one.
 
 ---
 

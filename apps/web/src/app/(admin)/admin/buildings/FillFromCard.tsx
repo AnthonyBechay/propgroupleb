@@ -253,7 +253,10 @@ const btn = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-
 const primary = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-slate-800 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-700 disabled:opacity-50'
 const MAX_PICTURES = 6
 
-export function FillFromCard({ form, isNew, firstUnitEmpty, savedUnits, onForm, onFirstUnit, onUnits, disabled }: {
+export function FillFromCard({ open, onClose, form, isNew, firstUnitEmpty, savedUnits, onForm, onFirstUnit, onUnits, disabled }: {
+  /** The button that opens it is in the page header. What was typed survives closing it. */
+  open: boolean
+  onClose: () => void
   form: BuildingFormState
   isNew: boolean
   /** On a new property the first unit read goes in the unit section below. */
@@ -265,7 +268,6 @@ export function FillFromCard({ form, isNew, firstUnitEmpty, savedUnits, onForm, 
   onUnits: (units: ReadUnit[]) => void
   disabled?: boolean
 }) {
-  const [open, setOpen] = useState(isNew)
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
@@ -371,16 +373,10 @@ export function FillFromCard({ form, isNew, firstUnitEmpty, savedUnits, onForm, 
     </li>
   )
 
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} disabled={disabled} className={btn}>
-        <Sparkles className="h-4 w-4" /> Fill from a picture or text
-      </button>
-    )
-  }
+  if (!open) return null
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="Fill from a picture or text">
+    <section className="space-y-4 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-5" aria-label="Fill from a picture or text">
       <div>
         <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Sparkles className="h-4 w-4 text-slate-500" /> Fill from a picture or text</h3>
         <p className="mt-0.5 text-xs text-slate-500">Add a screenshot, a brochure photo or a price list, or paste the whole message. You see what was read before it goes in the form.</p>
@@ -425,7 +421,7 @@ export function FillFromCard({ form, isNew, firstUnitEmpty, savedUnits, onForm, 
             <button type="button" onClick={run} disabled={busy || disabled || (!files.length && text.trim().length < 15)} className={primary}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {busy ? 'Reading, up to a minute…' : 'Read it with AI'}
             </button>
-            {!isNew && !busy && <button type="button" onClick={() => setOpen(false)} className={btn}>Close</button>}
+            {!busy && <button type="button" onClick={onClose} className={btn}>Close</button>}
           </div>
         </>
       ) : (

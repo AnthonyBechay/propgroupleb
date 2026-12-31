@@ -45,7 +45,7 @@ import { cn } from '@/lib/utils'
 // ── Shared class recipes ──────────────────────────────────────────────────────
 
 export const controlCls =
-  'w-full min-h-11 px-3.5 py-2.5 border border-slate-200 rounded-lg text-sm bg-white text-slate-900 ' +
+  'w-full min-h-11 px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm bg-white text-slate-900 ' +
   'placeholder:text-slate-400 transition-colors ' +
   'focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 ' +
   'disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed'

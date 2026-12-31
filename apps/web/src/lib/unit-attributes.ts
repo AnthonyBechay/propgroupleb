@@ -7,7 +7,7 @@
  * tokens. The public listing page prints `features` verbatim, which would show
  * a buyer "MAID_ROOM".
  *
- * So: views stay tokens (the proposal export already lowercases them into
+ * So: views stay tokens (client documents already lowercase them into
  * "sea / city view"), features are captured as readable text going forward, and
  * `prettyAttr` renders either shape correctly wherever one is displayed.
  */

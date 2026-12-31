@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Check, Loader2, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, X } from 'lucide-react'
 import { InlineNote } from '@/components/admin/ui/form'
 
 export interface ContentCheck {
@@ -14,43 +14,28 @@ const SECTION_NAMES: Record<string, string> = {
 
 /**
  * Where the full description says something else than the fields. Written by AI
- * (`routes/ai-property.ts`), from the SAVED property, for the office only.
+ * (`routes/ai-property.ts`), from the SAVED property, for the office only. The
+ * button that runs it is in the page header.
  */
 export function ContentCheckCard({
-  check, busy, error, blocked, onRun, onDismiss,
+  check, error, onDismiss,
 }: {
   check: ContentCheck | null
-  busy: boolean
   error: string | null
-  /** Why it cannot run now. */
-  blocked: string | null
-  onRun: () => void
   onDismiss: (quote: string) => void
 }) {
   const remarks = check?.remarks ?? []
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="Description check">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-slate-900">Does the description match the details?</h3>
-          <p className="mt-0.5 text-xs text-slate-500">
-            AI compares them when you press the button. Clients never see this.
-            {check && ` Last checked ${new Date(check.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRun}
-          disabled={busy || !!blocked}
-          title={blocked ?? undefined}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {busy ? 'Checking…' : 'Check now'}
-        </button>
+    <section className="space-y-3 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-5" aria-label="Description check">
+      <div>
+        <h3 className="text-sm font-semibold text-slate-900">Does the description match the details?</h3>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Clients never see this.
+          {check && ` Last checked ${new Date(check.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`}
+        </p>
       </div>
-      {blocked && <p className="text-xs text-slate-500">{blocked}</p>}
       {error && <InlineNote tone="error">{error}</InlineNote>}
-      {check && !remarks.length && (
+      {check && !error && !remarks.length && (
         <p className="flex items-center gap-1.5 text-sm text-emerald-700"><Check className="h-4 w-4" /> Nothing that contradicts the details.</p>
       )}
       {remarks.length > 0 && (

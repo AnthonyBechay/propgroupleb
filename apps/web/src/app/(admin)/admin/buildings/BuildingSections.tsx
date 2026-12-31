@@ -137,7 +137,6 @@ export function BasicsSection({
                 ...(isNew && country !== 'LEBANON' && !abroad ? { status: 'OFF_PLAN' } : {}),
               })}
               disabled={disabled}
-              className="w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             />
           </Field>
           <Field
@@ -206,7 +205,7 @@ export function BasicsSection({
 
         {/* Publishing is a decision, not a dropdown among dropdowns — it is the
             one setting here that changes whether the public can see any of this. */}
-        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+        <div className="space-y-3 rounded-lg border border-slate-300 bg-slate-50 p-4">
           <Field label="Who can see it" className="max-w-md">
             <SegmentedControl
               value={f.visibility}
@@ -234,7 +233,7 @@ export function BasicsSection({
           />
         </div>
 
-        <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+        <div className="space-y-4 rounded-lg border border-slate-300 bg-slate-50 p-4">
           <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
             <Lock className="h-3.5 w-3.5 text-slate-400" /> Office only
             <span className="font-normal text-slate-500">— never on the website or in client documents</span>
@@ -483,7 +482,7 @@ export function BuildingSellingSection({
     <FormSection
       id="highlights"
       title="Building & selling points"
-      description="What the building offers and why it is worth buying — printed on the property page and in the PDF proposal."
+      description="What the building offers and why it is worth buying — printed on the property page and in client documents."
       icon={<Sparkles className="h-4 w-4" />}
     >
       <div className="space-y-6">
@@ -772,7 +771,7 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
           )}
         </Disclosure>
 
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+        <div className="space-y-4 rounded-xl border border-slate-300 bg-slate-50 p-4">
           <Toggle
             checked={inv.mortgageAvailable}
             onChange={(v) => setInv({ mortgageAvailable: v })}

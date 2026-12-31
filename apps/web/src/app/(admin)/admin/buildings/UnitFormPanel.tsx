@@ -150,7 +150,7 @@ const money = (v: string): number | null => (v.trim() === '' ? null : Number(v))
  * The old panel asked for nine fields. `furnishing`, `ownership`, `views`,
  * `features`, `parkingSpaces` and `notes` are all real columns that
  * `PUT /api/units/:id` has always accepted — and features and views are printed
- * on the public listing page and in the PDF proposal. There was simply no input
+ * on the public listing page and in client documents. There was simply no input
  * for any of them, so for anything not imported from Georgia they were empty.
  */
 export function UnitFormPanel({
@@ -291,7 +291,7 @@ export function UnitFormPanel({
 
         {/* In a project the view belongs to the finishing ("White frame — sea view"). */}
         {!project && (
-          <Field label="View" optional hint="Printed in the PDF proposal as “sea / city view”.">
+          <Field label="View" optional hint="Printed in client documents as “sea / city view”.">
             <PillSelect
               value={f.views}
               onChange={(views) => set({ views })}

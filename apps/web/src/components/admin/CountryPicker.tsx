@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { cn } from '@/lib/utils'
+import { controlCls, SelectInput } from '@/components/admin/ui/form'
 import { API_URL } from '@/lib/api/use-admin-data'
 import { countryLabel, countryWithFlag, normaliseCountry } from '@/lib/market'
 
@@ -85,7 +87,7 @@ export function CountryPicker({
             }}
             placeholder="e.g. Bulgaria, Dubai"
             autoComplete="off"
-            className={`${className ?? ''} min-w-40 flex-1`}
+            className={cn(controlCls, className, 'w-auto min-w-40 flex-1')}
           />
           <button
             type="button"
@@ -109,7 +111,7 @@ export function CountryPicker({
   }
 
   return (
-    <select
+    <SelectInput
       id={id}
       value={current}
       disabled={disabled}
@@ -118,6 +120,6 @@ export function CountryPicker({
     >
       {options.map((c) => <option key={c} value={c}>{countryWithFlag(c)}</option>)}
       <option value={ADD}>＋ Add a new market…</option>
-    </select>
+    </SelectInput>
   )
 }

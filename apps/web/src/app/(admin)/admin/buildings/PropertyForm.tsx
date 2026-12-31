@@ -2,10 +2,9 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import {
-  Building2, ClipboardList, Coins, ExternalLink, FileText, Home, Image as ImageIcon, LayoutList,
-  MapPin, Search, Share2, Sparkles, Wallet,
+  Building2, Coins, ExternalLink, FileText, Home, Image as ImageIcon, ImagePlus, LayoutList,
+  Loader2, MapPin, Search, Sparkles, Wallet,
 } from 'lucide-react'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/use-toast'
@@ -16,6 +15,7 @@ import { InlineNote } from '@/components/admin/ui/form'
 import { PageHeader, SaveBar, SectionNav, type SectionLink } from '@/components/admin/ui/layout'
 import { useUnsavedChanges } from '@/components/admin/ui/useUnsavedChanges'
 import { countryFlag, siteFor } from '@/lib/market'
+import { regionLabel } from '@/lib/crm-locations'
 import { isKnownLocation } from '@/lib/lebanon-locations'
 import { isResidential, showsBuildingSpecs, unitTypeChoice, unitTypeChoiceLabel } from '@/lib/property-types'
 import { planFromOldTerms } from '@/lib/payment-plans'
@@ -36,6 +36,8 @@ import { ProjectCommissionSection } from './ProjectCommissionSection'
 import { useAuth } from '@/contexts/AuthContext'
 import { canSeeMoney } from '@/lib/permissions'
 import { buildingPayload, emptyBuildingForm, type BuildingFormState } from './building-form-state'
+
+const headerBtn = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50'
 
 interface Props {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -103,13 +105,21 @@ export function PropertyForm({ initialData, buildingId }: Props) {
   const [check, setCheck] = useState<ContentCheck | null>(initialData?.contentCheck ?? null)
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState<string | null>(null)
+  /** Checked during this visit, so "nothing to report" is worth showing. */
+  const [justChecked, setJustChecked] = useState(false)
+  const [filling, setFilling] = useState(false)
 
   /** Compares the saved description with the saved details. Only on a click: each run costs tokens. */
   async function runCheck() {
+    if (!form.description.trim() || dirty) {
+      setCheckError(dirty ? 'Save your changes first: the check reads the saved property.' : 'Write the full description first.')
+      return
+    }
     setChecking(true)
     setCheckError(null)
     try {
       setCheck(await adminPost<ContentCheck>(`/api/ai-property/check/${buildingId}`))
+      setJustChecked(true)
     } catch (e) {
       setCheckError(e instanceof Error ? e.message : 'The check did not run.')
     } finally {
@@ -446,23 +456,20 @@ export function PropertyForm({ initialData, buildingId }: Props) {
         title={isEdit ? (initialData?.title ?? 'Property') : 'Add a property'}
         description={
           isEdit && initialData
-            ? <>{countryFlag(form.country)} {[form.city, form.caza].filter(Boolean).join(', ') || 'No location set'} · shows on {siteFor(form.country)}</>
+            ? <>{countryFlag(form.country)} {[...new Set([form.neighborhood, form.city, regionLabel(form.caza)])].filter(Boolean).join(', ') || 'No location set'} · shows on {siteFor(form.country)}</>
             : 'Everything the website will show about it. Only the title and a location are required.'
         }
         backHref="/admin/buildings"
-        crumbs={[
-          { label: 'Properties', href: '/admin/buildings' },
-          { label: isEdit ? (initialData?.title ?? 'Property') : 'New' },
-        ]}
+        compact
         meta={isEdit ? (
           <>
             {initialData?.ref && (
-              <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-500">
+              <span className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-600">
                 {initialData.ref}
               </span>
             )}
             {hidden && (
-              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs font-semibold text-slate-600">Hidden</span>
+              <span className="rounded bg-slate-700 px-1.5 py-0.5 text-xs font-semibold text-white">Hidden</span>
             )}
             {form.featured && (
               <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-700">Featured</span>
@@ -470,38 +477,24 @@ export function PropertyForm({ initialData, buildingId }: Props) {
           </>
         ) : undefined}
         actions={
-          isEdit ? (
-            <>
-              {/* The things you reach for when a client is on the phone. */}
-              <a
-                  {...(isWebAddress(form.internalUrl)
-                    ? { href: form.internalUrl.trim(), target: '_blank', rel: 'noopener noreferrer' }
-                    : { href: '#developer-link' })}
-                  title="What the developer has for sale. Office only."
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
-                >
-                  <ClipboardList className="h-3.5 w-3.5" /> {isWebAddress(form.internalUrl) ? 'Developer link' : 'Add developer link'}
+          <>
+            <button type="button" onClick={() => setFilling((v) => !v)} disabled={saving} aria-expanded={filling} className={headerBtn}>
+              <ImagePlus className="h-4 w-4" /> Fill from a picture or text
+            </button>
+            {isEdit && (
+              <button type="button" onClick={runCheck} disabled={checking} title="AI compares the full description with the details" className={headerBtn}>
+                {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {checking ? 'Checking…' : 'Check with AI'}
+              </button>
+            )}
+            {isEdit && initialData?.slug && !hidden && (
+              // A PROPERTY slug: /property/ resolves it to the listing the
+              // public sees. Under /listings/ it was always a 404.
+              <a href={`/property/${initialData.slug}`} target="_blank" rel="noopener noreferrer" className={headerBtn}>
+                <ExternalLink className="h-4 w-4" /> View on site
               </a>
-              <Link
-                href={`/admin/buildings/${buildingId}/proposal`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                <Share2 className="h-3.5 w-3.5" /> Export / share
-              </Link>
-              {initialData?.slug && !hidden && (
-                <a
-                  // A PROPERTY slug: /property/ resolves it to the listing the
-                  // public sees. Under /listings/ it was always a 404.
-                  href={`/property/${initialData.slug}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" /> View on site
-                </a>
-              )}
-            </>
-          ) : undefined
+            )}
+          </>
         }
       />
 
@@ -513,6 +506,8 @@ export function PropertyForm({ initialData, buildingId }: Props) {
           {error && <InlineNote tone="error">{error}</InlineNote>}
 
           <FillFromCard
+            open={filling}
+            onClose={() => setFilling(false)}
             form={form}
             isNew={!isEdit}
             firstUnitEmpty={!firstUnit.areaSqm && !firstUnit.options.length && !firstListing.price}
@@ -526,6 +521,10 @@ export function PropertyForm({ initialData, buildingId }: Props) {
             disabled={saving}
           />
 
+          {isEdit && (checkError || check?.remarks.length || justChecked) ? (
+            <ContentCheckCard check={check} error={checkError} onDismiss={dismissRemark} />
+          ) : null}
+
           <BasicsSection
             f={form}
             set={set}
@@ -538,17 +537,6 @@ export function PropertyForm({ initialData, buildingId }: Props) {
             errors={fieldErrors}
             disabled={saving}
           />
-
-          {isEdit && (
-            <ContentCheckCard
-              check={check}
-              busy={checking}
-              error={checkError}
-              blocked={!form.description.trim() ? 'Write the full description first.' : dirty ? 'Save your changes first: it checks the saved property.' : null}
-              onRun={runCheck}
-              onDismiss={dismissRemark}
-            />
-          )}
 
           <LocationSection f={form} set={set} errors={fieldErrors} disabled={saving} />
 

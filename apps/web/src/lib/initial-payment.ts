@@ -2,7 +2,7 @@
  * `UnitOption.initialPayment` holds two kinds of value. The back office enters a
  * percentage (30 = 30%, capped at 100), while options imported from the old
  * Georgian catalogue hold a money amount (23489 = $23,489). Anything above 100
- * can only be an amount, the same rule ProposalDocument uses to label it.
+ * can only be an amount, the same rule on every page and PDF.
  *
  * Accepts the raw value too: Prisma Decimals reach the browser as strings.
  *
