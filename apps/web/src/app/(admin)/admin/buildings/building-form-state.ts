@@ -113,6 +113,8 @@ export interface BuildingFormState {
 
   /** Who from the office handles it — shown on the public property page. */
   agentId: string
+  /** The company building it, printed in the PDFs. '' is none. */
+  developerId: string
 
   /** Outside Lebanon: what one parking space costs in this project, in USD. */
   parkingPrice: string
@@ -193,6 +195,7 @@ export function emptyBuildingForm(initial?: any): BuildingFormState {
     metaDescription: initial?.metaDescription ?? '',
 
     agentId: initial?.agentId ?? initial?.agent?.id ?? '',
+    developerId: initial?.developerId ?? initial?.developer?.id ?? '',
 
     parkingPrice: str(initial?.parkingPrice),
     internalUrl: initial?.internalUrl ?? '',
@@ -297,6 +300,7 @@ export function buildingPayload(
 
     // An empty select is "nobody", not a foreign key of "".
     agentId: f.agentId || null,
+    developerId: f.developerId || null,
 
     parkingPrice: num(f.parkingPrice),
     internalUrl: f.internalUrl.trim() || null,

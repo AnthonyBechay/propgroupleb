@@ -65,6 +65,7 @@ import webhookRoutes from './routes/webhooks.js';
 import marketRoutes from './routes/markets.js';
 import viewingAgreementRoutes from './routes/viewing-agreements.js';
 import clientDocumentRoutes from './routes/client-documents.js';
+import developerRoutes from './routes/developers.js';
 import { privateFieldGuard } from './middleware/auth.js';
 import { realClientIp } from './utils/client-ip.js';
 import { trustedStorefront } from './utils/storefront.js';
@@ -445,6 +446,7 @@ app.use('/api/city-maps', cityMapRoutes);
 app.use('/api/markets', marketRoutes);
 app.use('/api/viewing-agreements', viewingAgreementRoutes);
 app.use('/api/client-documents', clientDocumentRoutes);
+app.use('/api/developers', developerRoutes);
 
 // Legacy alias — keep /api/properties working during transition
 app.use('/api/properties', privateFieldGuard, propertyRoutes);

@@ -21,6 +21,7 @@ import { LocationFields } from '@/components/admin/LocationFields'
 import { OwnerPicker, type OwnerRef } from '@/components/admin/OwnerPicker'
 import { BrokerPicker, type BrokerRef } from '@/components/admin/BrokerPicker'
 import { AgentPicker } from '@/components/admin/AgentPicker'
+import { DeveloperPicker } from '@/components/admin/DeveloperPicker'
 import { PaymentPlansEditor } from '@/components/admin/PaymentPlansEditor'
 import { ImageManager } from '@/components/admin/ui/ImageManager'
 import {
@@ -168,6 +169,13 @@ export function BasicsSection({
             required
           />
         </Field>
+
+        <DeveloperPicker
+          value={f.developerId}
+          onChange={(developerId) => set({ developerId })}
+          country={f.country}
+          disabled={disabled}
+        />
 
         <div id="developer-link" className="scroll-mt-24 rounded-lg border border-slate-300 bg-slate-50 p-4">
           <Field

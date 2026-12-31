@@ -26,9 +26,9 @@ export async function adminGet<T>(path: string): Promise<T> {
 }
 
 /** Send something, and get the answer or the server's own words for what went wrong. */
-export async function adminPost<T>(path: string, body?: unknown): Promise<T> {
+export async function adminPost<T>(path: string, body?: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
-    method: 'POST',
+    method,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body ?? {}),
