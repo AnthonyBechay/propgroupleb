@@ -22,15 +22,18 @@ import {
 } from '@/components/admin/ui/form'
 import { FormSection } from '@/components/admin/ui/layout'
 import { PriceSummary } from '@/components/admin/ui/PriceSummary'
-import { typeDef, typeLabel } from '@/lib/property-types'
+import { typeDef } from '@/lib/property-types'
 import { describeParsed, parsePropertyText, type ParsedProperty } from '@/lib/parse-property-text'
 import { cn } from '@/lib/utils'
+import { FinishingTable, type UnitOption } from './FinishingTable'
+import { AreaFields, EMPTY_AREA, UnitTypeField, type AreaState } from './UnitFields'
 
-export interface FirstUnit {
+export interface FirstUnit extends AreaState {
   bedrooms: string
   bathrooms: string
-  areaSqm: string
   floor: string
+  /** A project's first unit type is priced by these. Saved right after the unit. */
+  options: UnitOption[]
 }
 
 export interface FirstListing {
@@ -44,7 +47,7 @@ export interface FirstListing {
   rentPeriod: string
 }
 
-export const EMPTY_FIRST_UNIT: FirstUnit = { bedrooms: '', bathrooms: '', areaSqm: '', floor: '' }
+export const EMPTY_FIRST_UNIT: FirstUnit = { bedrooms: '', bathrooms: '', ...EMPTY_AREA, floor: '', options: [] }
 
 export const EMPTY_FIRST_LISTING: FirstListing = {
   enabled: true,
@@ -65,9 +68,12 @@ export function listingTotal(unit: FirstUnit, listing: FirstListing): number {
 }
 
 export function FirstUnitSection({
-  unitKind, unit, listing, onUnit, onListing, onLocationUrl, disabled, error,
+  unitKind, onKind, project, unit, listing, onUnit, onListing, onLocationUrl, disabled, error,
 }: {
   unitKind: string
+  onKind: (kind: string) => void
+  /** Off-plan abroad: a unit type priced by its finishes, with no listing. */
+  project: boolean
   unit: FirstUnit
   listing: FirstListing
   onUnit: (patch: Partial<FirstUnit>) => void
@@ -78,15 +84,14 @@ export function FirstUnitSection({
   error?: string | null
 }) {
   const def = typeDef(unitKind)
-  const isLand = unitKind === 'LAND_PARCEL'
   const area = unit.areaSqm !== '' ? Number(unit.areaSqm) : 0
   const total = listingTotal(unit, listing)
 
   // The same derivation the public site runs, fed from what's on screen.
   const preview = [{
     areaSqm: area || null,
-    options: [],
-    listings: listing.enabled && total > 0
+    options: project ? unit.options : [],
+    listings: !project && listing.enabled && total > 0
       ? [{ price: total, currency: listing.currency, status: listing.status, visibility: 'PUBLIC' }]
       : [],
   }]
@@ -94,66 +99,77 @@ export function FirstUnitSection({
   return (
     <FormSection
       id="unit"
-      title={isLand ? 'The plot & price' : `The ${typeLabel(unitKind).toLowerCase()} & price`}
-      description="A property needs one unit to carry its price. Add more once it's saved."
+      title={project ? 'First unit type & finishes' : 'The unit & its price'}
+      description={project
+        ? 'Start with one type, such as the studio. Add the other sizes once it is saved.'
+        : 'A property needs one unit to carry its price. Add more once it is saved.'}
       icon={<Home className="h-4 w-4" />}
       aside={<QuickFill onApply={(p) => applyParsed(p, onUnit, onListing, onLocationUrl)} disabled={disabled} />}
     >
       <div className="space-y-6">
-        {!isLand && (
-          <FieldGrid cols={4}>
-            {def.beds && (
-              <Field label="Bedrooms" optional>
-                <NumberInput
-                  min="0" value={unit.bedrooms}
-                  onChange={(e) => onUnit({ bedrooms: e.target.value })}
-                  placeholder="2" disabled={disabled}
-                />
-              </Field>
-            )}
-            {def.baths && (
-              <Field label="Bathrooms" optional>
-                <NumberInput
-                  min="0" value={unit.bathrooms}
-                  onChange={(e) => onUnit({ bathrooms: e.target.value })}
-                  placeholder="1" disabled={disabled}
-                />
-              </Field>
-            )}
-            <Field
-              label={def.areaLabel}
-              optional={listing.priceMode !== 'PER_SQM'}
-              required={listing.enabled && listing.priceMode === 'PER_SQM'}
-            >
+        <FieldGrid cols={4}>
+          <UnitTypeField
+            kind={unitKind}
+            bedrooms={unit.bedrooms}
+            onChange={({ kind, bedrooms }) => { onKind(kind); onUnit({ bedrooms }) }}
+            disabled={disabled}
+          />
+          {def.beds && (
+            <Field label="Bedrooms" optional>
               <NumberInput
-                min="0" unit="m²" value={unit.areaSqm}
-                onChange={(e) => onUnit({ areaSqm: e.target.value })}
-                placeholder="120" disabled={disabled}
+                min="0" value={unit.bedrooms}
+                onChange={(e) => onUnit({ bedrooms: e.target.value })}
+                placeholder="2" disabled={disabled}
               />
             </Field>
-            {def.floor && (
-              <Field label="Floor" optional>
-                <NumberInput
-                  value={unit.floor}
-                  onChange={(e) => onUnit({ floor: e.target.value })}
-                  placeholder="3" disabled={disabled}
-                />
-              </Field>
-            )}
-          </FieldGrid>
-        )}
+          )}
+          {def.baths && (
+            <Field label="Bathrooms" optional>
+              <NumberInput
+                min="0" value={unit.bathrooms}
+                onChange={(e) => onUnit({ bathrooms: e.target.value })}
+                placeholder="1" disabled={disabled}
+              />
+            </Field>
+          )}
+          {def.floor && !project && (
+            <Field label="Floor" optional>
+              <NumberInput
+                value={unit.floor}
+                onChange={(e) => onUnit({ floor: e.target.value })}
+                placeholder="3" disabled={disabled}
+              />
+            </Field>
+          )}
+        </FieldGrid>
+        <FieldGrid cols={4}>
+          <AreaFields
+            kind={unitKind}
+            value={unit}
+            onChange={({ areaSqm, livingAreaSqm, balconyAreaSqm }) => onUnit({ areaSqm, livingAreaSqm, balconyAreaSqm })}
+            required={!project && listing.enabled && listing.priceMode === 'PER_SQM'}
+            disabled={disabled}
+          />
+        </FieldGrid>
 
-        {isLand && (
-          <Field label={def.areaLabel} className="max-w-xs" required={listing.enabled && listing.priceMode === 'PER_SQM'}>
-            <NumberInput
-              min="0" unit="m²" value={unit.areaSqm}
-              onChange={(e) => onUnit({ areaSqm: e.target.value })}
-              placeholder="800" disabled={disabled}
+        {project && (
+          <div className="border-t border-slate-100 pt-4">
+            <FinishingTable
+              options={unit.options}
+              areaSqm={area || null}
+              unitLabel="this unit type"
+              onSave={async (body, id) => {
+                onUnit({ options: id
+                  ? unit.options.map((o) => (o.id === id ? { ...body, id } : o))
+                  : [...unit.options, { ...body, id: `new-${Date.now()}` }] })
+                return null
+              }}
+              onRemove={async (gone) => { onUnit({ options: unit.options.filter((o) => o.id !== gone.id) }); return null }}
             />
-          </Field>
+          </div>
         )}
 
-        <div className="space-y-5 border-t border-slate-100 pt-6">
+        {!project && <div className="space-y-5 border-t border-slate-100 pt-6">
           <Toggle
             checked={listing.enabled}
             onChange={(v) => onListing({ enabled: v })}
@@ -249,7 +265,7 @@ export function FirstUnitSection({
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         <PriceSummary units={preview} />
       </div>
@@ -266,7 +282,8 @@ function applyParsed(
   const unitPatch: Partial<FirstUnit> = {}
   if (p.bedrooms !== undefined) unitPatch.bedrooms = String(p.bedrooms)
   if (p.bathrooms !== undefined) unitPatch.bathrooms = String(p.bathrooms)
-  if (p.areaSqm !== undefined) unitPatch.areaSqm = String(p.areaSqm)
+  // A pasted size is the total; it says nothing about the balcony.
+  if (p.areaSqm !== undefined) Object.assign(unitPatch, EMPTY_AREA, { areaSqm: String(p.areaSqm) })
   if (p.floor !== undefined) unitPatch.floor = String(p.floor)
   if (Object.keys(unitPatch).length) onUnit(unitPatch)
 

@@ -22,13 +22,19 @@ export const VIEW_OPTIONS = [
   { value: 'OPEN', label: 'Open' },
 ]
 
+/** The finishes we sell, spelled one way (`finishName` in the backend's unit-fields.ts). */
+export const FINISH_NAMES = ['White frame', 'Black frame', 'Turnkey']
+
 /** What a project's finish looks out at: one per finish, each with its own price per m². */
 export const FINISH_VIEW_OPTIONS = [
   { value: 'SEA', label: 'Sea view' },
+  { value: 'PANORAMIC', label: 'Panoramic sea view' },
   { value: 'MOUNTAIN', label: 'Mountain view' },
-  { value: 'ROAD', label: 'Road view' },
-  { value: 'PRIME', label: 'Prime view' },
+  { value: 'CITY', label: 'City view' },
 ]
+
+export const finishViewLabel = (v: string): string =>
+  FINISH_VIEW_OPTIONS.find((o) => o.value === v)?.label ?? prettyAttr(v)
 
 /** Offered as one-tap chips so the same feature isn't typed three ways. */
 export const FEATURE_SUGGESTIONS = [

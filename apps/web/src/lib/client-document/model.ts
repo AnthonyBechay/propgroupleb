@@ -13,6 +13,7 @@
  * Nothing is invented. A figure the back office left empty is left out.
  */
 
+import { planLine, planSteps, planTitle, termPlans, type PaymentPlan } from '@/lib/payment-plans'
 import { splitSellingPoint } from '@/components/property/SellingPoints'
 import { countryLabel, siteFor } from '@/lib/market'
 import { typeDef, typeLabel } from '@/lib/property-types'
@@ -182,22 +183,26 @@ const steps = (details: Raw): PlanStep[] =>
     detail: [printable(m.description), monthYear(m.dueDate)].filter(Boolean).join(', '),
   }))
 
-/** The plans the property form saves, one line each. Paying in full is not a plan. */
+/**
+ * The payment terms, one line each ("40-month payment plan: 10% initial payment,
+ * …"), which `printPlans` turns back into steps with amounts. The property's
+ * plans when it has any; the older free text only when it has none.
+ */
 function planLines(building: Raw): string[] {
-  const saved = (Array.isArray(building.paymentPlans) ? building.paymentPlans : [])
-    .filter((p: Raw) => p?.kind !== 'CASH')
-    .map((p: Raw) => [
-      positive(p.downPaymentPct) ? `${p.downPaymentPct}% down payment` : '',
-      positive(p.months) ? `the rest over ${plural(Number(p.months), 'month')}` : '',
-      printable(p.description).replace(/\s*\n\s*/g, ' '),
-    ].filter(Boolean).join(', '))
-    .filter(Boolean)
+  const plans = termPlans(building.paymentPlans)
+  if (plans.length) {
+    return plans.flatMap((p) => {
+      const line = planLine(p)
+      const note = printable(p.description).replace(/\s*\n\s*/g, ' ')
+      return [line ? `${printable(planTitle(p)).replace(/:/g, '')}: ${line}` : '', note].filter(Boolean)
+    })
+  }
   const text = printable(building.investmentData?.paymentPlan)
   // "40%" on its own tells a client nothing.
-  return [...new Set<string>([...(/[A-Za-z]{3}/.test(text) ? [text] : []), ...saved])]
+  return /[A-Za-z]{3}/.test(text) ? [text] : []
 }
 
-function linesOf(unit: Raw, projectListings: Raw[]): DocLine[] {
+function linesOf(unit: Raw, projectListings: Raw[], first: PaymentPlan | null = null): DocLine[] {
   const area = positive(unit?.areaSqm)
   const base = { show: true, kind: 'finish' as const, view: '', area, period: '', initialPayment: null, note: '', plan: [], planNote: '', planMonths: null }
   const line = (key: string, name: string, price: number | null, currency: unknown, extra: Partial<DocLine> = {}): DocLine =>
@@ -205,10 +210,11 @@ function linesOf(unit: Raw, projectListings: Raw[]): DocLine[] {
 
   const finishes: DocLine[] = (unit?.options ?? []).map((o: Raw) => {
     const perSqm = positive(o.pricePerSqm)
-    const plan = o.paymentPlanDetails
+    // The property's plan is printed once, for all of them; its first payment is per price.
+    const plan = first ? null : o.paymentPlanDetails
     return line(o.id, upperFirst(printable(o.name)) || 'Standard', perSqm && area ? Math.round(perSqm * area) : null, o.currency, {
       view: (o.views ?? []).map((v: string) => FINISH_VIEW_OPTIONS.find(x => x.value === v)?.label.replace(/ view$/, '') ?? prettyAttr(v)).join(' and ').replace(/(.+)/, '$1 view'),
-      initialPayment: positive(o.initialPayment),
+      initialPayment: positive(first ? planSteps(first).find(s => s.type === 'INITIAL')?.percent : o.initialPayment),
       note: printable(o.description).split('\n').map(s => s.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean).join(', '),
       plan: steps(plan),
       planNote: printable(plan?.summary),
@@ -229,7 +235,7 @@ function linesOf(unit: Raw, projectListings: Raw[]): DocLine[] {
   return [line(`${unit?.id ?? 'property'}:asking`, 'For sale', asking, unit?.askingCurrency, { kind: 'offer' })]
 }
 
-function unitFrom(unit: Raw, listings: Raw[], only: boolean): DocUnit {
+function unitFrom(unit: Raw, listings: Raw[], only: boolean, first: PaymentPlan | null, abroad: boolean): DocUnit {
   const def = typeDef(unit.kind)
   const name = calm(printable(unit.name).replace(/\s*\|\s*/g, ' · '))
   // Studios are often filed as one-bedroom apartments; the name knows better.
@@ -237,7 +243,7 @@ function unitFrom(unit: Raw, listings: Raw[], only: boolean): DocUnit {
   const number = printable(unit.unitNumber)
   const beds = def.beds && !studio ? positive(unit.bedrooms) : null
   const baths = def.baths ? positive(unit.bathrooms) : null
-  const parking = positive(unit.parkingSpaces)
+  const parking = abroad ? null : positive(unit.parkingSpaces)
   const label = name || (number ? `${typeLabel(unit.kind)} ${number}` : typeLabel(unit.kind))
   return {
     id: unit.id,
@@ -250,7 +256,7 @@ function unitFrom(unit: Raw, listings: Raw[], only: boolean): DocUnit {
       name && !studio && !name.toLowerCase().includes(typeLabel(unit.kind).toLowerCase()) ? typeLabel(unit.kind) : '',
       beds ? plural(beds, 'bedroom') : '',
       baths ? plural(baths, 'bathroom') : '',
-      positive(unit.areaSqm) ? `${positive(unit.areaSqm)} m²` : '',
+      positive(unit.areaSqm) ? `${positive(unit.areaSqm)} m²${positive(unit.livingAreaSqm) && positive(unit.balconyAreaSqm) ? ` (${positive(unit.livingAreaSqm)} living + ${positive(unit.balconyAreaSqm)} balcony)` : ''}` : '',
       def.floor && unit.floor != null ? (Number(unit.floor) === 0 ? 'Ground floor' : `Floor ${unit.floor}`) : '',
       parking ? `${parking} parking` : '',
       unit.furnishing ? prettyAttr(unit.furnishing) : '',
@@ -259,7 +265,7 @@ function unitFrom(unit: Raw, listings: Raw[], only: boolean): DocUnit {
       ...(unit.features ?? []).map((f: string) => printable(prettyAttr(f))),
     ].filter(Boolean).join(', '),
     photos: photosFrom(unit.images, SHOWN_UNIT_PHOTOS),
-    lines: linesOf(unit, listings),
+    lines: linesOf(unit, listings, first),
   }
 }
 
@@ -300,12 +306,14 @@ export function projectFrom(building: Raw): DocProject {
   const percent = (v: unknown) => (positive(v) ? `${positive(v)}%` : '')
   const lebanon = (building.country ?? 'LEBANON') === 'LEBANON'
 
+  const first = termPlans(building.paymentPlans)[0] ?? null
+
   // The same listing arrives on the property and on its unit.
   const listingsFor = (u: Raw) => {
     const own = [...(u.listings ?? []), ...listings.filter(l => l.unitId === u.id || (!l.unitId && units.length === 1))]
     return [...new Map(own.map(l => [l.id, l])).values()]
   }
-  const shaped = units.map(u => unitFrom(u, listingsFor(u), units.length === 1))
+  const shaped = units.map(u => unitFrom(u, listingsFor(u), units.length === 1, first, !lebanon))
   // An offer on the whole property, when it is not simply its only unit.
   const whole = units.length === 1 ? [] : listings.filter(l => !l.unitId)
   if (whole.length || !units.length) {
@@ -325,6 +333,7 @@ export function projectFrom(building: Raw): DocProject {
     ['rentalYield', 'Projected rental yield', percent(inv.rentalYield)],
     ['roi', 'Projected ROI', percent(inv.expectedROI)],
     ['growth', 'Projected capital growth', percent(inv.capitalGrowth)],
+    ['parking', 'Parking', !lebanon && positive(building.parkingPrice) ? `Optional, $${Number(building.parkingPrice).toLocaleString('en-US')} a space` : ''],
     ['visa', 'Golden visa', inv.isGoldenVisaEligible ? 'Eligible' : ''],
     ['built', 'Built', positive(building.builtYear) ? String(building.builtYear) : ''],
     ['floors', 'Building', positive(building.totalFloors) ? `${building.totalFloors} floors` : ''],
@@ -347,7 +356,7 @@ export function projectFrom(building: Raw): DocProject {
     highlights: (building.highlightedFeatures ?? []).map((h: string) => printable(splitSellingPoint(h).point)).filter(Boolean),
     amenities: AMENITIES.filter(([key]) => building[key]).map(([, label]) => label),
     planText: planLines(building).join('\n'),
-    plan: steps(inv.paymentPlanDetails),
+    plan: first ? [] : steps(inv.paymentPlanDetails),
     description: blocksToText(blocks.filter(b => b.text !== summary)),
     showDescription: true,
     photos: photosFrom(building.images, SHOWN_PROJECT_PHOTOS),

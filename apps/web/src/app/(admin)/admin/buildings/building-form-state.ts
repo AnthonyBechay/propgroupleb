@@ -17,7 +17,7 @@
  * and be saved one way.
  */
 
-import type { PaymentPlan } from '@/components/admin/PaymentPlansEditor'
+import { editablePlan, type PaymentPlan } from '@/lib/payment-plans'
 
 // ── Investment data ───────────────────────────────────────────────────────────
 
@@ -114,6 +114,11 @@ export interface BuildingFormState {
   /** Who from the office handles it — shown on the public property page. */
   agentId: string
 
+  /** Outside Lebanon: what one parking space costs in this project, in USD. */
+  parkingPrice: string
+  /** The developer's availability sheet. Office only; the public API never returns it. */
+  internalUrl: string
+
   paymentPlans: PaymentPlan[]
   investment: InvestmentFormState
 
@@ -189,7 +194,10 @@ export function emptyBuildingForm(initial?: any): BuildingFormState {
 
     agentId: initial?.agentId ?? initial?.agent?.id ?? '',
 
-    paymentPlans: (initial?.paymentPlans ?? []) as PaymentPlan[],
+    parkingPrice: str(initial?.parkingPrice),
+    internalUrl: initial?.internalUrl ?? '',
+
+    paymentPlans: ((initial?.paymentPlans ?? []) as PaymentPlan[]).map(editablePlan),
 
     investment: {
       expectedROI: str(inv.expectedROI),
@@ -289,6 +297,9 @@ export function buildingPayload(
 
     // An empty select is "nobody", not a foreign key of "".
     agentId: f.agentId || null,
+
+    parkingPrice: num(f.parkingPrice),
+    internalUrl: f.internalUrl.trim() || null,
 
     paymentPlans: f.paymentPlans?.length ? f.paymentPlans : null,
   }

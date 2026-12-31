@@ -85,3 +85,42 @@ export function showsBuildingSpecs(kind?: string | null): boolean {
 export function isResidential(kind?: string | null): boolean {
   return typeDef(kind).group === 'RESIDENTIAL'
 }
+
+// ── The type picker in the back office ────────────────────────────────────────
+
+/**
+ * What the office picks a unit's type from. "1 bedroom" is not a type of its
+ * own: it is an apartment with one bedroom, so filters, matching and both
+ * websites keep working on `kind` and `bedrooms`. The rarely used types
+ * (showroom, warehouse, restaurant, clinic, storage, parking) are left out; a
+ * unit that already has one keeps it (see `unitTypeGroups`).
+ */
+const BEDROOM_CHOICES: Record<string, number> = { BED_1: 1, BED_2: 2, BED_3: 3 }
+const BEDROOM_LABELS: Record<string, string> = { BED_1: '1 bedroom', BED_2: '2 bedroom', BED_3: '3 bedroom' }
+const PICKER_GROUPS = [
+  { label: 'Apartments', values: ['STUDIO', 'BED_1', 'BED_2', 'BED_3', 'APARTMENT', 'DUPLEX', 'PENTHOUSE'] },
+  { label: 'Houses', values: ['VILLA', 'TOWNHOUSE'] },
+  { label: 'Commercial & land', values: ['SHOP', 'OFFICE', 'WHOLE_BUILDING', 'LAND_PARCEL'] },
+]
+
+export function unitTypeChoice(kind: string, bedrooms: string | number | null | undefined): string {
+  if (kind !== 'APARTMENT' || bedrooms === '' || bedrooms == null) return kind
+  return Object.keys(BEDROOM_CHOICES).find((c) => BEDROOM_CHOICES[c] === Number(bedrooms)) ?? kind
+}
+
+export const unitTypeChoiceLabel = (choice: string): string =>
+  BEDROOM_LABELS[choice] ?? (choice === 'APARTMENT' ? 'Apartment, other size' : typeLabel(choice))
+
+/** The picker's options, plus the unit's own type when it is one we no longer offer. */
+export function unitTypeGroups(current: string) {
+  const known = PICKER_GROUPS.some((g) => g.values.includes(current))
+  return known ? PICKER_GROUPS : [...PICKER_GROUPS, { label: 'Current type', values: [current] }]
+}
+
+/** The kind and bedroom count a choice stands for. */
+export function applyUnitType(choice: string, bedrooms: string): { kind: string; bedrooms: string } {
+  if (BEDROOM_CHOICES[choice]) return { kind: 'APARTMENT', bedrooms: String(BEDROOM_CHOICES[choice]) }
+  // "Other size" means the count is not one of the choices above.
+  if (choice === 'APARTMENT' && unitTypeChoice('APARTMENT', bedrooms) !== 'APARTMENT') return { kind: choice, bedrooms: '' }
+  return { kind: choice, bedrooms }
+}

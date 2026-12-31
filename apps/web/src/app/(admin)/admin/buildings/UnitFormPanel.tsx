@@ -9,22 +9,22 @@ import {
   SelectInput, TextInput, Textarea, Toggle,
 } from '@/components/admin/ui/form'
 import { Disclosure } from '@/components/admin/ui/layout'
-import { typeDef, typeLabel } from '@/lib/property-types'
+import { typeDef, typeLabel, unitTypeChoice, unitTypeChoiceLabel } from '@/lib/property-types'
 import {
   FEATURE_SUGGESTIONS, FURNISHING_OPTIONS, OWNERSHIP_OPTIONS, VIEW_OPTIONS,
 } from '@/lib/unit-attributes'
-import { KIND_OPTIONS, LIFECYCLE_OPTIONS } from './UnitsManager'
+import { AreaFields, EMPTY_AREA, UnitTypeField, areaPayload, type AreaState } from './UnitFields'
+import { LIFECYCLE_OPTIONS } from './UnitsManager'
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
-export interface UnitFormState {
+export interface UnitFormState extends AreaState {
   kind: string
   name: string
   unitNumber: string
   floor: string
   bedrooms: string
   bathrooms: string
-  areaSqm: string
   parkingSpaces: string
   lifecycle: string
   isUnitType: boolean
@@ -58,7 +58,7 @@ export interface UnitFormState {
 export function emptyUnit(): UnitFormState {
   return {
     kind: 'APARTMENT', name: '', unitNumber: '', floor: '',
-    bedrooms: '', bathrooms: '', areaSqm: '', parkingSpaces: '',
+    bedrooms: '', bathrooms: '', ...EMPTY_AREA, parkingSpaces: '',
     lifecycle: 'VACANT', isUnitType: false,
     furnishing: '', ownership: '', views: [], features: [], notes: '',
     images: [],
@@ -80,6 +80,8 @@ export function unitFormFrom(unit: any): UnitFormState {
     bedrooms: str(unit.bedrooms),
     bathrooms: str(unit.bathrooms),
     areaSqm: str(unit.areaSqm),
+    livingAreaSqm: str(unit.livingAreaSqm),
+    balconyAreaSqm: str(unit.balconyAreaSqm),
     parkingSpaces: str(unit.parkingSpaces),
     lifecycle: unit.lifecycle ?? 'VACANT',
     isUnitType: !!unit.isUnitType,
@@ -114,7 +116,7 @@ export function buildUnitPayload(f: UnitFormState) {
     floor: def.floor && f.floor !== '' ? Number(f.floor) : null,
     bedrooms: def.beds && f.bedrooms !== '' ? Number(f.bedrooms) : null,
     bathrooms: def.baths && f.bathrooms !== '' ? Number(f.bathrooms) : null,
-    areaSqm: f.areaSqm !== '' ? Number(f.areaSqm) : null,
+    ...areaPayload(f.kind, f),
     parkingSpaces: f.parkingSpaces !== '' ? Number(f.parkingSpaces) : null,
     isUnitType: f.isUnitType,
     lifecycle: f.lifecycle || undefined,
@@ -153,8 +155,10 @@ const money = (v: string): number | null => (v.trim() === '' ? null : Number(v))
  */
 export function UnitFormPanel({
   initial, buildingId, unitId, ownerAssigned, onSave, onCancel, saving,
-  hideNumbering, saveLabel, project = false,
+  hideNumbering, saveLabel, project = false, abroad = project,
 }: {
+  /** Outside Lebanon no apartment comes with parking; the project has a price for it. */
+  abroad?: boolean
   /**
    * A unit type in a project we resell abroad ("Studio, 30 m²"). It is priced
    * by its finishes, not owned by anyone: the ownership record, portal owner,
@@ -178,6 +182,7 @@ export function UnitFormPanel({
   const set = (patch: Partial<UnitFormState>) => setF((p) => ({ ...p, ...patch }))
 
   const def = typeDef(f.kind)
+  const typeName = unitTypeChoiceLabel(unitTypeChoice(f.kind, f.bedrooms))
   const rentable = ['FOR_RENT', 'RENTED'].includes(f.lifecycle)
 
   return (
@@ -186,11 +191,16 @@ export function UnitFormPanel({
       <div className="space-y-4">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">What it is</p>
         <FieldGrid cols={4}>
-          <Field label="Type" span={hideNumbering ? 2 : 1}>
-            <SelectInput value={f.kind} onChange={(e) => set({ kind: e.target.value })} disabled={saving}>
-              {KIND_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </SelectInput>
-          </Field>
+          <UnitTypeField
+            kind={f.kind}
+            bedrooms={f.bedrooms}
+            onChange={({ kind, bedrooms, label }) => set({
+              kind, bedrooms,
+              // A project type is named after what it is, until somebody names it.
+              ...(project && (!f.name || f.name === typeName) ? { name: label } : {}),
+            })}
+            disabled={saving}
+          />
           <Field
             label="Name"
             optional
@@ -239,13 +249,7 @@ export function UnitFormPanel({
               />
             </Field>
           )}
-          <Field label={def.areaLabel} optional>
-            <NumberInput
-              min="0" unit="m²" value={f.areaSqm}
-              onChange={(e) => set({ areaSqm: e.target.value })}
-              placeholder="120" disabled={saving}
-            />
-          </Field>
+          <AreaFields kind={f.kind} value={f} onChange={({ areaSqm, livingAreaSqm, balconyAreaSqm }) => set({ areaSqm, livingAreaSqm, balconyAreaSqm })} disabled={saving} />
           {def.floor && (
             <Field label="Floor" optional>
               <NumberInput
@@ -255,20 +259,20 @@ export function UnitFormPanel({
               />
             </Field>
           )}
-          <Field label="Parking" optional hint="Spaces that come with it.">
+          {!abroad && <Field label="Parking" optional hint="Spaces that come with it.">
             <NumberInput
               min="0" value={f.parkingSpaces}
               onChange={(e) => set({ parkingSpaces: e.target.value })}
               placeholder="1" disabled={saving}
             />
-          </Field>
+          </Field>}
         </FieldGrid>
       </div>
 
-      {/* Condition — none of this had an input before */}
+      {/* A project type's condition and view are its finishes, in the table under it. */}
       <div className="space-y-4 border-t border-slate-100 pt-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Condition & outlook</p>
-        <FieldGrid cols={2}>
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{project ? 'Features' : 'Condition & outlook'}</p>
+        {!project && <FieldGrid cols={2}>
           <Field
             label="Furnishing"
             optional
@@ -278,14 +282,12 @@ export function UnitFormPanel({
               {FURNISHING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </SelectInput>
           </Field>
-          {!project && (
-            <Field label="Ownership" optional hint="Freehold or leasehold title.">
-              <SelectInput value={f.ownership} onChange={(e) => set({ ownership: e.target.value })} disabled={saving}>
-                {OWNERSHIP_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </SelectInput>
-            </Field>
-          )}
-        </FieldGrid>
+          <Field label="Ownership" optional hint="Freehold or leasehold title.">
+            <SelectInput value={f.ownership} onChange={(e) => set({ ownership: e.target.value })} disabled={saving}>
+              {OWNERSHIP_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </SelectInput>
+          </Field>
+        </FieldGrid>}
 
         {/* In a project the view belongs to the finishing ("White frame — sea view"). */}
         {!project && (
@@ -489,7 +491,8 @@ export function UnitFormPanel({
         </button>
         <button
           type="button"
-          onClick={() => onSave(f)}
+          // Furnishing is said by the finishes now; an old value here would contradict them unseen.
+          onClick={() => onSave(project ? { ...f, furnishing: '' } : f)}
           disabled={saving}
           className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-slate-800 px-5 text-sm font-medium text-white transition-colors hover:bg-slate-700 disabled:opacity-50"
         >

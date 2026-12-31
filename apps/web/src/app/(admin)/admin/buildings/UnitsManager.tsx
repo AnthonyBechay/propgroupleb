@@ -12,11 +12,10 @@ import { ConfirmDialog } from '@/components/admin/ui/ConfirmDialog'
 import { InlineNote } from '@/components/admin/ui/form'
 import { EmptyState, FormSection } from '@/components/admin/ui/layout'
 import { PriceSummary } from '@/components/admin/ui/PriceSummary'
-import { ALL_PROPERTY_KINDS, typeDef, typeLabel } from '@/lib/property-types'
+import { typeDef, typeLabel } from '@/lib/property-types'
 import { buildingRefOf, unitRef } from '@/lib/reference'
 import { cn } from '@/lib/utils'
-import { UnitOptions } from './UnitOptions'
-import { FinishingTable } from './FinishingTable'
+import { SavedFinishingTable } from './FinishingTable'
 import { UnitFormPanel, buildUnitPayload, emptyUnit, unitFormFrom, type UnitFormState } from './UnitFormPanel'
 import { ListingEditPanel, ListingQuickForm } from './ListingPanels'
 
@@ -58,8 +57,6 @@ const LISTING_STATUS_DOT: Record<string, string> = {
   CLOSED: 'bg-red-400',
   ARCHIVED: 'bg-zinc-300',
 }
-
-export const KIND_OPTIONS = ALL_PROPERTY_KINDS.map((value) => ({ value, label: typeLabel(value) }))
 
 /** The cheapest total across a unit's finish options, or null. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -348,7 +345,9 @@ export function UnitsManager({
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 name: o.name, pricePerSqm: Number(o.pricePerSqm) || 0, currency: o.currency ?? 'USD',
-                initialPayment: o.initialPayment != null ? Number(o.initialPayment) : null, description: o.description ?? null,
+                // Up to 100 it is a percentage; older rows hold an amount, which the API refuses.
+                initialPayment: o.initialPayment != null && Number(o.initialPayment) <= 100 ? Number(o.initialPayment) : null,
+                description: o.description ?? null,
                 views: o.views ?? [],
               }),
             })
@@ -507,6 +506,7 @@ export function UnitsManager({
             // A project's unit is a type sold to many clients, and it is for sale.
             initial={project ? { ...emptyUnit(), isUnitType: true, lifecycle: 'FOR_SALE' } : emptyUnit()}
             project={project}
+            abroad={abroad}
             buildingId={buildingId}
             onSave={createUnit}
             onCancel={() => setAdding(null)}
@@ -515,6 +515,7 @@ export function UnitsManager({
         )}
         {adding === 'many' && (
           <BulkAddUnits
+            abroad={abroad}
             buildingId={buildingId}
             saving={saving}
             onCancel={() => setAdding(null)}
@@ -525,15 +526,17 @@ export function UnitsManager({
         {units.length === 0 && !adding && (
           <EmptyState
             icon={<Building2 className="h-10 w-10" />}
-            title="No units yet"
-            description="A property needs at least one unit before it can be listed — for a single apartment or a villa, that unit is the property itself."
+            title={project ? 'No unit types yet' : 'No units yet'}
+            description={project
+              ? 'Add each type the project sells (studio, 1 bedroom…). Its finishes carry the price.'
+              : 'A property needs at least one unit before it can be listed. For a single apartment or a villa, that unit is the property itself.'}
             action={
               <button
                 type="button"
                 onClick={() => setAdding('one')}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-slate-800 px-4 text-sm font-medium text-white hover:bg-slate-700"
               >
-                <Plus className="h-4 w-4" /> Add the first unit
+                <Plus className="h-4 w-4" /> {project ? 'Add the first unit type' : 'Add the first unit'}
               </button>
             }
           />
@@ -565,7 +568,7 @@ export function UnitsManager({
                         )}
                       </div>
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
-                        {unit.areaSqm != null && <span className="flex items-center gap-1"><Square className="h-3 w-3" /> {unit.areaSqm} m²</span>}
+                        {unit.areaSqm != null && <span className="flex items-center gap-1"><Square className="h-3 w-3" /> {unit.areaSqm} m²{unit.livingAreaSqm && unit.balconyAreaSqm ? ` (${unit.livingAreaSqm} living + ${unit.balconyAreaSqm} balcony)` : ''}</span>}
                         {def.beds && unit.bedrooms != null && <span className="flex items-center gap-1"><Bed className="h-3 w-3" /> {unit.bedrooms === 0 ? 'Studio' : `${unit.bedrooms} bed`}</span>}
                         {unit.floor != null && <span className="flex items-center gap-1"><Layers className="h-3 w-3" /> Floor {unit.floor}</span>}
                       </div>
@@ -596,7 +599,7 @@ export function UnitsManager({
                     </div>
                   )}
                   <div className="px-4 py-3 sm:px-5">
-                    <FinishingTable
+                    <SavedFinishingTable
                       buildingId={buildingId}
                       unitId={unit.id}
                       options={unit.options ?? []}
@@ -686,7 +689,7 @@ export function UnitsManager({
                           <span className="flex items-center gap-1"><Bed className="h-3 w-3" /> {unit.bedrooms} bed</span>
                         )}
                         {unit.areaSqm != null && (
-                          <span className="flex items-center gap-1"><Square className="h-3 w-3" /> {unit.areaSqm} m²</span>
+                          <span className="flex items-center gap-1"><Square className="h-3 w-3" /> {unit.areaSqm} m²{unit.livingAreaSqm && unit.balconyAreaSqm ? ` (${unit.livingAreaSqm} living + ${unit.balconyAreaSqm} balcony)` : ''}</span>
                         )}
                         {unit.ownerUserId && <span className="text-emerald-600">Assigned to a user</span>}
                       </div>
@@ -766,6 +769,7 @@ export function UnitsManager({
                     <div className="space-y-4 border-t border-slate-100 px-4 pb-5 pt-4 sm:px-5">
                       <UnitFormPanel
                         initial={unitFormFrom(unit)}
+                        abroad={abroad}
                         buildingId={buildingId}
                         unitId={unit.id}
                         ownerAssigned={!!unit.ownerUserId}
@@ -775,11 +779,14 @@ export function UnitsManager({
                       />
                       {/* Finish / payment options — how off-plan projects are
                           actually priced, and what the Georgia import carries. */}
-                      <UnitOptions
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Finish options</p>
+                      <SavedFinishingTable
                         buildingId={buildingId}
                         unitId={unit.id}
                         options={unit.options ?? []}
-                        areaSqm={unit.areaSqm}
+                        areaSqm={unit.areaSqm != null ? Number(unit.areaSqm) : null}
+                        unitLabel={label}
+                        emptyText="Only for a unit quoted per finish. Otherwise its listing carries the price."
                         onChanged={fetchUnits}
                       />
                     </div>
@@ -880,8 +887,9 @@ function RowAction({
  * numbering, so there is nothing new to learn and nothing to keep in sync.
  */
 function BulkAddUnits({
-  buildingId, saving, onCancel, onCreate,
+  abroad, buildingId, saving, onCancel, onCreate,
 }: {
+  abroad: boolean
   buildingId: string
   saving: boolean
   onCancel: () => void
@@ -946,6 +954,7 @@ function BulkAddUnits({
 
       <UnitFormPanel
         initial={emptyUnit()}
+        abroad={abroad}
         buildingId={buildingId}
         hideNumbering
         saveLabel={n > 0 ? `Create ${n} unit${n === 1 ? '' : 's'}` : 'Create units'}

@@ -30,6 +30,8 @@ import { TrackListingView } from '@/components/analytics/TrackListingView'
 import { ProposalExport } from '@/components/listing/ProposalExport'
 import { FavoriteButton } from '@/components/listing/FavoriteButton'
 import { listingRef } from '@/lib/reference'
+import { storefrontPlans, termPlans } from '@/lib/payment-plans'
+import { PaymentPlans } from '@/components/property/PaymentPlans'
 import { CopyRef } from '@/components/listing/CopyRef'
 import type { Listing } from '@/types'
 import {
@@ -280,7 +282,10 @@ export function ListingDetailView({ listing, preview = false }: { listing: Listi
                   {unit.areaSqm && (
                     <div className="flex items-center gap-2">
                       <Square className="w-4 h-4 text-slate-400" />
-                      <span className="text-sm text-slate-700 font-medium">{unit.areaSqm} m²</span>
+                      <span className="text-sm text-slate-700 font-medium">
+                        {unit.areaSqm} m²
+                        {unit.livingAreaSqm && unit.balconyAreaSqm ? ` (${unit.livingAreaSqm} living + ${unit.balconyAreaSqm} balcony)` : ''}
+                      </span>
                     </div>
                   )}
                   {unit.floor != null && (
@@ -372,41 +377,12 @@ export function ListingDetailView({ listing, preview = false }: { listing: Listi
             )}
 
             {/* Payment plans */}
-            {building?.paymentPlans && building.paymentPlans.length > 0 && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-6">
-                <h2 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                  <Wallet className="w-5 h-5 text-slate-500" /> Payment plans
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {building.paymentPlans.map((p, i) => {
-                    let detail = ''
-                    if (p.kind === 'INSTALLMENTS') {
-                      const total = listing.price
-                      const down = p.downPaymentPct != null ? Math.round((total * p.downPaymentPct) / 100) : null
-                      const months = p.months ?? null
-                      const monthly = down != null && months ? Math.round((total - down) / months) : null
-                      detail = [
-                        p.downPaymentPct != null ? `${p.downPaymentPct}% down (${formatPrice(down ?? 0, listing.currency)})` : null,
-                        monthly && months ? `≈ ${formatPrice(monthly, listing.currency)}/mo over ${months} months` : months ? `over ${months} months` : null,
-                      ].filter(Boolean).join(' · ')
-                    } else if (p.kind === 'CASH') {
-                      detail = p.description || 'Full payment'
-                    } else {
-                      detail = p.description || ''
-                    }
-                    return (
-                      <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                        <p className="text-sm font-semibold text-slate-900">{p.name}</p>
-                        {detail && <p className="text-sm text-slate-600 mt-1">{detail}</p>}
-                        {p.kind === 'INSTALLMENTS' && p.description && (
-                          <p className="text-xs text-slate-400 mt-1">{p.description}</p>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
+            <PaymentPlans
+              plans={storefrontPlans(building?.paymentPlans)}
+              price={listing.intent === ListingIntent.FOR_SALE ? Number(listing.price) : null}
+              currency={listing.currency}
+              className="bg-white rounded-2xl border border-slate-200 p-6"
+            />
 
             {/* Unit breakdown for PROJECT buildings */}
             {listing.subjectType === 'BUILDING' &&
@@ -433,7 +409,8 @@ export function ListingDetailView({ listing, preview = false }: { listing: Listi
                             className="flex items-center justify-between p-3 bg-slate-50 rounded-lg text-sm"
                           >
                             <span className="text-slate-700 font-medium">
-                              {u.unitNumber ?? u.name ?? `Unit ${u.id.slice(-4)}`}
+                              {u.unitNumber ?? u.name ?? UNIT_KIND_LABELS[u.kind]}
+                              {u.ref && <span className="ml-2 font-mono text-xs font-semibold text-slate-500">{u.ref}</span>}
                             </span>
                             <div className="flex items-center gap-3 text-slate-500">
                               {u.bedrooms != null && (
@@ -648,7 +625,8 @@ export function ListingDetailView({ listing, preview = false }: { listing: Listi
                       </div>
                     ))}
                   </div>
-                  {inv.installmentYears != null && (
+                  {/* The plans above say it better, when there are any. */}
+                  {inv.installmentYears != null && !termPlans(building.paymentPlans).length && (
                     <p className="text-xs text-slate-500 mt-3">
                       Payment plan available — up to {inv.installmentYears} year{inv.installmentYears !== 1 ? 's' : ''}
                       {inv.downPaymentPercentage != null ? `, ${inv.downPaymentPercentage}% down` : ''}.

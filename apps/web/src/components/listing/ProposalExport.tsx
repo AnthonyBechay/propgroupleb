@@ -1,5 +1,7 @@
 'use client'
 
+import { planLine, planTitle } from '@/lib/payment-plans'
+import { listingRef } from '@/lib/reference'
 import { useState, useEffect } from 'react'
 import { trimDescription } from '@/components/property/PropertyDescription'
 import { createPortal } from 'react-dom'
@@ -58,6 +60,7 @@ export function ProposalExport({ listing }: { listing: Listing }) {
   const locParts = [b?.neighborhood, b?.city, b?.caza, b?.mohafazat ? (MOHAFAZAT_LABELS[b.mohafazat] ?? b.mohafazat) : null].filter(Boolean)
   const location = locParts.length ? `${locParts.join(', ')}, Lebanon` : 'Lebanon'
   const title = listing.headline ?? unit?.name ?? b?.title ?? 'Property'
+  const ref = listingRef(listing)
   const subline = [
     b?.title,
     unit?.floor != null ? `Floor ${unit.floor}` : null,
@@ -136,11 +139,12 @@ export function ProposalExport({ listing }: { listing: Listing }) {
           </div>
           <h1 style={{ fontSize: 21, fontWeight: 800, margin: '12px 0 2px' }}>{title}</h1>
           <div style={{ fontSize: 12, color: INK_SOFT }}>{location}</div>
+          {ref && <div style={{ fontSize: 11, color: INK_SOFT, marginTop: 2, fontWeight: 700 }}>Ref {ref}</div>}
           {subline && <div style={{ fontSize: 10.5, color: MUTED, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5 }}>{subline}</div>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10, fontSize: 11, color: '#334155' }}>
             {unit?.bedrooms != null && <span><strong>{unit.bedrooms}</strong> Bed</span>}
             {unit?.bathrooms != null && <span><strong>{unit.bathrooms}</strong> Bath</span>}
-            {area != null && <span><strong>{area}</strong> m²</span>}
+            {area != null && <span><strong>{area}</strong> m²{unit?.livingAreaSqm && unit.balconyAreaSqm ? ` (${unit.livingAreaSqm} living + ${unit.balconyAreaSqm} balcony)` : ''}</span>}
             {unit?.kind && <span style={{ textTransform: 'capitalize' }}>{unit.kind.replace(/_/g, ' ').toLowerCase()}</span>}
             {b?.builtYear != null && <span>Built <strong>{b.builtYear}</strong></span>}
             {b?.totalFloors != null && <span><strong>{b.totalFloors}</strong> floors</span>}
@@ -218,25 +222,12 @@ export function ProposalExport({ listing }: { listing: Listing }) {
             {H2('Payment plans')}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {plans.map((p, i) => {
-                let line = ''
-                if (p.kind === 'INSTALLMENTS') {
-                  const total = listing.price
-                  const down = p.downPaymentPct != null ? Math.round((total * p.downPaymentPct) / 100) : null
-                  const monthly = down != null && p.months ? Math.round((total - down) / p.months) : null
-                  line = [
-                    p.downPaymentPct != null ? `${p.downPaymentPct}% down (${money(down ?? 0, listing.currency)})` : null,
-                    monthly && p.months ? `~${money(monthly, listing.currency)}/mo over ${p.months} months` : p.months ? `over ${p.months} months` : null,
-                  ].filter(Boolean).join(' · ')
-                } else if (p.kind === 'CASH') {
-                  line = p.description || 'Full payment'
-                } else {
-                  line = p.description || ''
-                }
+                const line = p.kind === 'CASH' ? p.description || 'Full payment' : planLine(p)
                 return (
                   <div key={i} style={{ flex: '1 1 45%', minWidth: 0, border: `1px solid ${LINE}`, borderRadius: 8, padding: '9px 12px' }}>
-                    <div style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>{p.name}</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>{planTitle(p)}</div>
                     {line && <div style={{ fontSize: 10.5, color: INK_SOFT, marginTop: 2 }}>{line}</div>}
-                    {p.kind === 'INSTALLMENTS' && p.description && <div style={{ fontSize: 10, color: MUTED, marginTop: 2 }}>{p.description}</div>}
+                    {p.kind !== 'CASH' && p.description && <div style={{ fontSize: 10, color: MUTED, marginTop: 2 }}>{p.description}</div>}
                   </div>
                 )
               })}

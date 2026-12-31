@@ -373,7 +373,7 @@ function InvestmentCase({ p }: { p: Proposal }) {
 function TheNumbers({ p }: { p: Proposal }) {
   const i = p.investment
   const entry = i.minInvestment ?? p.price?.amount ?? null
-  const schedule = entry != null
+  const schedule = entry != null && !p.hasPlans
     ? instalmentSchedule(entry, i.downPaymentPercentage, i.installmentYears)
     : null
 
@@ -573,12 +573,14 @@ function Units({ p }: { p: Proposal }) {
 }
 
 function UnitOptions({ unit, showLabel }: { unit: ProposalUnit; showLabel: boolean }) {
+  const anyDown = unit.options.some((o) => o.downPayment != null)
   return (
     <div style={{ ...noBreak, marginTop: 12 }}>
       {showLabel && (
         <div style={{ fontSize: 9, color: MUTED, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 4 }}>
           {unit.label}
           {unit.areaSqm != null && ` · ${unit.areaSqm} m²`}
+          {unit.areaSplit && ` (${unit.areaSplit})`}
         </div>
       )}
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10.5 }}>
@@ -587,14 +589,14 @@ function UnitOptions({ unit, showLabel }: { unit: ProposalUnit; showLabel: boole
             <Th align="left">Finish</Th>
             <Th align="right">Price / m²</Th>
             <Th align="right">Total</Th>
-            <Th align="right">Down payment</Th>
+            {anyDown && <Th align="right">Down payment</Th>}
           </tr>
         </thead>
         <tbody>
           {unit.options.map((o) => (
-            <tr key={o.name} style={{ borderBottom: `1px solid ${LINE}` }}>
+            <tr key={`${o.name}-${o.view}`} style={{ borderBottom: `1px solid ${LINE}` }}>
               <Td>
-                <span style={{ color: INK, fontWeight: 600 }}>{o.name}</span>
+                <span style={{ color: INK, fontWeight: 600 }}>{o.name}{o.view && `, ${o.view}`}</span>
                 {o.description && (
                   <div style={{ color: MUTED, fontSize: 9.5, marginTop: 1 }}>{o.description}</div>
                 )}
@@ -605,11 +607,11 @@ function UnitOptions({ unit, showLabel }: { unit: ProposalUnit; showLabel: boole
                   ? <span style={{ color: INK, fontWeight: 600 }}>{formatMoney(o.total, o.currency)}</span>
                   : '—'}
               </Td>
-              <Td align="right">
+              {anyDown && <Td align="right">
                 {o.downPayment != null
                   ? (o.downPayment <= 100 ? `${o.downPayment}%` : formatMoney(o.downPayment, o.currency))
                   : '—'}
-              </Td>
+              </Td>}
             </tr>
           ))}
         </tbody>
@@ -650,15 +652,10 @@ function PaymentPlans({ p }: { p: Proposal }) {
   return (
     <Section title="Payment plans">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {p.paymentPlans.map((plan) => {
-          // Turn a percentage and a month count into the two numbers a buyer
-          // actually asks for: what now, and what per month.
-          const schedule = base != null
-            ? instalmentSchedule(base, plan.downPaymentPct, plan.months != null ? plan.months / 12 : null)
-            : null
+        {p.paymentPlans.map((plan, i) => {
           return (
             <div
-              key={plan.name}
+              key={i}
               style={{
                 ...noBreak,
                 flex: '1 1 58mm',
@@ -669,20 +666,22 @@ function PaymentPlans({ p }: { p: Proposal }) {
               }}
             >
               <div style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>{plan.name}</div>
-              {plan.downPaymentPct != null && (
-                <div style={{ fontSize: 10, color: BODY, marginTop: 3 }}>
-                  {plan.downPaymentPct}% down
-                  {plan.months ? ` · ${plan.months} monthly instalments` : ''}
-                </div>
-              )}
-              {schedule && schedule.months > 0 && (
-                <div style={{ fontSize: 10, color: INK, marginTop: 4, fontWeight: 600 }}>
-                  {formatMoney(schedule.down, currency)} now, then{' '}
-                  {formatMoney(schedule.monthly, currency)} / month
-                </div>
-              )}
-              {plan.description && (
-                <div style={{ fontSize: 9.5, color: MUTED, marginTop: 4 }}>{plan.description}</div>
+              {plan.steps.map((step, n) => {
+                const total = base != null && step.percentage ? (base * step.percentage) / 100 : null
+                return (
+                  <div key={n} style={{ display: 'flex', gap: 6, fontSize: 10, color: BODY, marginTop: 3 }}>
+                    <span style={{ width: 28, flexShrink: 0, color: INK, fontWeight: 700 }}>{step.percentage ? `${step.percentage}%` : ''}</span>
+                    <span style={{ flex: 1 }}>{step.label}</span>
+                    {total != null && (
+                      <span style={{ color: INK, fontWeight: 600 }}>
+                        {formatMoney(step.months ? Math.round(total / step.months) : Math.round(total), currency)}{step.months ? ' / month' : ''}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
+              {plan.note && (
+                <div style={{ fontSize: 9.5, color: MUTED, marginTop: 4 }}>{plan.note}</div>
               )}
             </div>
           )

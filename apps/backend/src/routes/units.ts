@@ -4,6 +4,7 @@ import { prisma } from '@propgroup/db';
 import { authenticateToken, requireAdmin, logAdminAction, optionalAuthenticateToken } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+import { withTotalArea } from '../utils/unit-fields.js';
 import { sendSuccess, sendCreated, sendPaginated, sendNotFound, sendError } from '../utils/response.js';
 import { parsePagination, buildPaginationResponse } from '../utils/pagination.js';
 import { UNIT_LIST_INCLUDE, UNIT_DETAIL_INCLUDE } from '../utils/prisma-includes.js';
@@ -23,6 +24,9 @@ const unitUpdateSchema = z.object({
   bedrooms: z.number().int().optional().nullable(),
   bathrooms: z.number().int().optional().nullable(),
   areaSqm: z.number().optional().nullable(),
+  // With a living area, areaSqm is worked out from the two (withTotalArea).
+  livingAreaSqm: z.number().min(0).optional().nullable(),
+  balconyAreaSqm: z.number().min(0).optional().nullable(),
   floor: z.number().int().optional().nullable(),
   parkingSpaces: z.number().int().optional().nullable(),
   // A repeatable type ("1 bedroom" in a development) rather than one specific
@@ -234,7 +238,7 @@ router.put(
   requireAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const authReq = req as AuthenticatedRequest;
-    const data = unitUpdateSchema.parse(req.body);
+    const data = withTotalArea(unitUpdateSchema.parse(req.body));
 
     const existing = await prisma.unit.findUnique({
       where: { id: req.params.id },

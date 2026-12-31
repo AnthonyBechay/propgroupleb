@@ -4,8 +4,8 @@ import { useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
-  Building2, Coins, ExternalLink, FileText, Home, Image as ImageIcon, LayoutList,
-  MapPin, Search, Share2, Sparkles,
+  Building2, ClipboardList, Coins, ExternalLink, FileText, Home, Image as ImageIcon, LayoutList,
+  MapPin, Search, Share2, Sparkles, Wallet,
 } from 'lucide-react'
 import { normalizeApiUrl } from '@/lib/utils/api-url'
 import { toast } from '@/components/ui/use-toast'
@@ -17,10 +17,12 @@ import { PageHeader, SaveBar, SectionNav, type SectionLink } from '@/components/
 import { useUnsavedChanges } from '@/components/admin/ui/useUnsavedChanges'
 import { countryFlag, siteFor } from '@/lib/market'
 import { isKnownLocation } from '@/lib/lebanon-locations'
-import { isResidential, showsBuildingSpecs } from '@/lib/property-types'
+import { isResidential, showsBuildingSpecs, unitTypeChoice, unitTypeChoiceLabel } from '@/lib/property-types'
+import { planFromOldTerms } from '@/lib/payment-plans'
+import { areaPayload } from './UnitFields'
 import {
   BasicsSection, BuildingSellingSection, DocumentsSection, InvestmentSection,
-  LocationSection, MediaSection, PaymentPlansSection, SeoSection,
+  LocationSection, MediaSection, PaymentPlansSection, SeoSection, isWebAddress,
 } from './BuildingSections'
 import {
   EMPTY_FIRST_LISTING, EMPTY_FIRST_UNIT, FirstUnitSection, listingTotal,
@@ -105,6 +107,11 @@ export function PropertyForm({ initialData, buildingId }: Props) {
     setSaved(false)
   }
 
+  const abroad = form.country !== 'LEBANON'
+  /** Off-plan abroad: unit types priced by finish, sold through no listing. */
+  const project = abroad && form.status === 'OFF_PLAN'
+  const oldTerms = useMemo(() => planFromOldTerms(initialData), [initialData])
+
   // Which sections apply comes from the shared type registry, once — so the
   // form, the filters and the public pages always agree.
   const kindsInPlay = units.length > 0 ? units.map((u) => u.kind) : [form.unitKind]
@@ -115,11 +122,15 @@ export function PropertyForm({ initialData, buildingId }: Props) {
   const sections: SectionLink[] = [
     { id: 'basics', label: 'The basics', icon: Building2 },
     { id: 'location', label: 'Where it is', icon: MapPin },
-    { id: 'unit', label: isEdit ? (form.country !== 'LEBANON' && (form.status === 'OFF_PLAN' || units.some((u) => u.isUnitType)) ? 'Unit types & finishes' : 'Units & pricing') : 'Unit & price', icon: isEdit ? LayoutList : Home },
+    {
+      id: 'unit',
+      label: project || (abroad && units.some((u) => u.isUnitType)) ? 'Unit types & finishes' : isEdit ? 'Units & pricing' : 'Unit & price',
+      icon: isEdit ? LayoutList : Home,
+    },
+    { id: 'payment', label: abroad ? 'Payment plans & parking' : 'Payment plans', icon: Wallet },
     { id: 'highlights', label: 'Building & selling points', icon: Sparkles },
     { id: 'media', label: 'Photos & video', icon: ImageIcon },
     { id: 'investment', label: 'Investment', icon: Coins },
-    { id: 'payment', label: 'Payment plans', icon: Coins },
     ...(isEdit && canSeeMoney(user?.role) ? [{ id: 'commission', label: 'Commission', icon: Coins }] : []),
     ...(isEdit ? [{ id: 'documents', label: 'Documents', icon: FileText }] : []),
     { id: 'seo', label: 'Search engines', icon: Search },
@@ -139,7 +150,11 @@ export function PropertyForm({ initialData, buildingId }: Props) {
       errs.location = 'Enter a city.'
     }
 
-    if (!isEdit && firstListing.enabled) {
+    if (form.internalUrl.trim() && !isWebAddress(form.internalUrl)) {
+      errs.internalUrl = 'Paste the full address, starting with https://.'
+    }
+
+    if (!isEdit && !project && firstListing.enabled) {
       const area = firstUnit.areaSqm !== '' ? Number(firstUnit.areaSqm) : 0
       if (!firstListing.price || Number(firstListing.price) <= 0) {
         errs.price = 'Enter a price, or switch off "Put it on the market now".'
@@ -150,7 +165,7 @@ export function PropertyForm({ initialData, buildingId }: Props) {
 
     setFieldErrors(errs)
     if (Object.keys(errs).length) {
-      const first = errs.title ? 'basics' : errs.location ? 'location' : 'unit'
+      const first = errs.title || errs.internalUrl ? 'basics' : errs.location ? 'location' : 'unit'
       document.getElementById(first)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return false
     }
@@ -193,7 +208,6 @@ export function PropertyForm({ initialData, buildingId }: Props) {
       }
 
       if (isEdit) {
-        await syncSoleUnitKind()
         baseline.current = snapshot()
         inFlight.current = false
         setSaving(false)
@@ -213,10 +227,11 @@ export function PropertyForm({ initialData, buildingId }: Props) {
       }
 
       await createFirstUnitAndListing(newId)
+      const onMarket = project ? firstUnit.options.length > 0 : firstListing.enabled
 
       toast({
         title: 'Property created',
-        description: firstListing.enabled
+        description: onMarket
           ? `${form.title} is on the market.`
           : `${form.title} was saved without a price.`,
       })
@@ -232,47 +247,8 @@ export function PropertyForm({ initialData, buildingId }: Props) {
     }
   }
 
-  /**
-   * The property type lives on the unit, not the building. A property with no
-   * unit yet gets one, which also repairs older records saved without one.
-   */
-  async function syncSoleUnitKind() {
-    if (!form.unitKind) return
-    try {
-      // Ask the API, not the page-load snapshot. The snapshot goes stale the
-      // moment a unit is added below, and it was empty whenever the page failed
-      // to load the property, so every save added another blank unit.
-      const res = await fetch(`${apiUrl}/api/buildings/${buildingId}/units`, { credentials: 'include', cache: 'no-store' })
-      if (!res.ok) return
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const current: any[] = (await res.json()).data ?? []
-      if (current.length > 1) return
-      const sole = current[0]
-      if (sole) {
-        if (form.unitKind !== sole.kind) {
-          await fetch(`${apiUrl}/api/units/${sole.id}`, {
-            method: 'PUT',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ kind: form.unitKind }),
-          })
-        }
-      } else {
-        await fetch(`${apiUrl}/api/buildings/${buildingId}/units`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ kind: form.unitKind, lifecycle: 'VACANT' }),
-        })
-      }
-    } catch {
-      // The property itself is saved; the type change is best-effort.
-    }
-  }
-
   async function createFirstUnitAndListing(newBuildingId: string) {
-    const area = firstUnit.areaSqm !== '' ? Number(firstUnit.areaSqm) : 0
-    const lifecycle = firstListing.enabled
+    const lifecycle = project ? 'FOR_SALE' : firstListing.enabled
       ? (firstListing.intent === 'FOR_RENT' ? 'FOR_RENT' : 'FOR_SALE')
       : 'VACANT'
 
@@ -284,13 +260,36 @@ export function PropertyForm({ initialData, buildingId }: Props) {
         kind: form.unitKind,
         bedrooms: firstUnit.bedrooms !== '' ? Number(firstUnit.bedrooms) : null,
         bathrooms: firstUnit.bathrooms !== '' ? Number(firstUnit.bathrooms) : null,
-        areaSqm: area || null,
-        floor: firstUnit.floor !== '' ? Number(firstUnit.floor) : null,
+        ...areaPayload(form.unitKind, firstUnit),
+        floor: !project && firstUnit.floor !== '' ? Number(firstUnit.floor) : null,
+        ...(project ? { isUnitType: true, name: unitTypeChoiceLabel(unitTypeChoice(form.unitKind, firstUnit.bedrooms)) } : {}),
         // Photos live on the property, not duplicated onto the unit.
         lifecycle,
       }),
     })
     const createdUnit = (await uRes.json().catch(() => ({}))).data ?? {}
+    if (project) {
+      let missed = createdUnit?.id ? 0 : firstUnit.options.length
+      if (createdUnit?.id) {
+        for (const { id: _local, ...option } of firstUnit.options) {
+          const res = await fetch(`${apiUrl}/api/buildings/${newBuildingId}/units/${createdUnit.id}/options`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(option),
+          }).catch(() => null)
+          if (!res?.ok) missed++
+        }
+      }
+      if (missed || !createdUnit?.id) {
+        toast({
+          title: createdUnit?.id ? `${missed} finishing${missed === 1 ? '' : 's'} not saved` : 'Saved, but without its unit type',
+          description: 'Add what is missing under Unit types & finishes.',
+          variant: 'destructive',
+        })
+      }
+      return
+    }
     if (!firstListing.enabled || !createdUnit?.id) return
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -413,7 +412,18 @@ export function PropertyForm({ initialData, buildingId }: Props) {
         actions={
           isEdit ? (
             <>
-              {/* The thing you reach for when a client is on the phone. */}
+              {/* The things you reach for when a client is on the phone. */}
+              {isWebAddress(form.internalUrl) && (
+                <a
+                  href={form.internalUrl.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="The developer’s availability link. Office only."
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <ClipboardList className="h-3.5 w-3.5" /> Check availability
+                </a>
+              )}
               <Link
                 href={`/admin/buildings/${buildingId}/proposal`}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
@@ -452,6 +462,7 @@ export function PropertyForm({ initialData, buildingId }: Props) {
             broker={broker}
             onBrokerChange={(b) => { setBroker(b); setSaved(false) }}
             unitCount={units.length}
+            isNew={!isEdit}
             errors={fieldErrors}
             disabled={saving}
           />
@@ -464,7 +475,7 @@ export function PropertyForm({ initialData, buildingId }: Props) {
             <UnitsManager
               // Abroad, off-plan is a project priced by finish; ready stock is
               // individual apartments — see UnitsManager.
-              abroad={form.country !== 'LEBANON'}
+              abroad={abroad}
               ready={form.status !== 'OFF_PLAN'}
               buildingId={buildingId!}
               buildingImages={form.images}
@@ -475,6 +486,8 @@ export function PropertyForm({ initialData, buildingId }: Props) {
           ) : (
             <FirstUnitSection
               unitKind={form.unitKind}
+              onKind={(unitKind) => set({ unitKind })}
+              project={project}
               unit={firstUnit}
               listing={firstListing}
               onUnit={(patch) => setFirstUnit((p) => ({ ...p, ...patch }))}
@@ -485,13 +498,13 @@ export function PropertyForm({ initialData, buildingId }: Props) {
             />
           )}
 
+          <PaymentPlansSection f={form} set={set} oldTerms={oldTerms} disabled={saving} />
+
           <BuildingSellingSection f={form} set={set} residential={residential} showFacts={showBuildingSpecs} disabled={saving} />
 
           <MediaSection f={form} set={set} buildingId={buildingId} disabled={saving} />
 
           <InvestmentSection f={form} set={set} disabled={saving} />
-
-          <PaymentPlansSection f={form} set={set} />
 
           {isEdit && buildingId && <ProjectCommissionSection buildingId={buildingId} country={form.country} />}
 

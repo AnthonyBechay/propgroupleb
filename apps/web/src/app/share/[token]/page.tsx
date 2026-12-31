@@ -6,6 +6,10 @@ import { PropertyDescription } from '@/components/property/PropertyDescription'
 import { MapPin, Bed, Bath, Maximize, TrendingUp, DollarSign, Shield, Building2, CreditCard, FileText, Download, Calendar, ArrowLeft, Package } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { storefrontPlans, termPlans } from '@/lib/payment-plans'
+import { prettyAttr } from '@/lib/unit-attributes'
+import { CopyRef } from '@/components/listing/CopyRef'
+import { PaymentPlans } from '@/components/property/PaymentPlans'
 
 const API_BASE_URL = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL)
 
@@ -13,6 +17,37 @@ type ShareInfo = {
   scope: 'PROPERTY' | 'UNIT' | 'UNIT_OPTION'
   unitId: string | null
   unitOptionId: string | null
+}
+
+/**
+ * This API answers with the back office's own record (`areaSqm`, `ref`, prices
+ * as text); the page reads the storefront's names. Converted once, here.
+ */
+function flatProperty(b: any) {
+  const number = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+  const hasPlans = termPlans(b.paymentPlans).length > 0
+  return {
+    ...b,
+    referenceCode: b.ref ?? null,
+    paymentPlans: storefrontPlans(b.paymentPlans),
+    // The plans replace the older free-text terms.
+    investmentData: b.investmentData && hasPlans
+      ? { ...b.investmentData, paymentPlan: null, paymentPlanDetails: null }
+      : b.investmentData,
+    units: (b.units ?? []).map((u: any) => ({
+      ...u,
+      name: u.name || (u.kind ? prettyAttr(u.kind) : 'Unit'),
+      referenceCode: u.ref ?? null,
+      area: number(u.areaSqm),
+      livingArea: number(u.livingAreaSqm),
+      balconyArea: number(u.balconyAreaSqm),
+      options: (u.options ?? []).map((o: any) => ({
+        ...o,
+        pricePerSqm: number(o.pricePerSqm),
+        paymentPlanDetails: hasPlans ? null : o.paymentPlanDetails,
+      })),
+    })),
+  }
 }
 
 async function getSharedResource(token: string): Promise<{ property: any; share: ShareInfo } | null> {
@@ -25,7 +60,7 @@ async function getSharedResource(token: string): Promise<{ property: any; share:
     const data = json.data ?? json
     // (A fallback to /api/properties/shared/:token used to follow. That route
     // no longer exists, so every bad link cost a second request for a 404.)
-    return data?.property ? data : null
+    return data?.property ? { ...data, property: flatProperty(data.property) } : null
   } catch {
     return null
   }
@@ -185,6 +220,9 @@ export default async function SharedPropertyPage({ params }: { params: Promise<{
         })()
       : deriveProjectStats(property)
 
+  // One apartment in a project has its own code; a property with one unit has just one.
+  const sharedRef: string | null = sharedUnit && (property.units?.length ?? 0) > 1 ? sharedUnit.referenceCode ?? null : null
+
   const hasInvestmentData = property.investmentData && (
     property.investmentData.expectedROI ||
     property.investmentData.rentalYield ||
@@ -242,6 +280,9 @@ export default async function SharedPropertyPage({ params }: { params: Promise<{
             {/* Title & Location */}
             <div>
               <h1 className="text-2xl md:text-3xl font-bold text-slate-900">{property.title}</h1>
+              {(sharedRef ?? property.referenceCode) && (
+                <div className="mt-2"><CopyRef refCode={sharedRef ?? property.referenceCode} /></div>
+              )}
               <div className="flex items-center gap-2 mt-2 text-slate-600">
                 <MapPin className="w-4 h-4 text-[#C49A2E]" />
                 <span>
@@ -316,7 +357,9 @@ export default async function SharedPropertyPage({ params }: { params: Promise<{
                   <div className="bg-slate-50 rounded-lg p-3 text-center">
                     <Maximize className="w-4 h-4 text-[#1B3A5C] mx-auto mb-1" />
                     <div className="text-lg font-bold text-slate-900">{sharedUnit.area}</div>
-                    <div className="text-xs text-slate-500">sqm</div>
+                    <div className="text-xs text-slate-500">
+                      sqm{sharedUnit.livingArea > 0 && sharedUnit.balconyArea > 0 && ` (${sharedUnit.livingArea} living + ${sharedUnit.balconyArea} balcony)`}
+                    </div>
                   </div>
                   {sharedUnit.floor != null && (
                     <div className="bg-slate-50 rounded-lg p-3 text-center">
@@ -394,6 +437,12 @@ export default async function SharedPropertyPage({ params }: { params: Promise<{
                 )}
               </div>
             )}
+
+            <PaymentPlans
+              plans={property.paymentPlans}
+              price={sharedOption && sharedUnit ? sharedOption.pricePerSqm * sharedUnit.area : null}
+              currency={sharedOption?.currency || property.currency}
+            />
 
             {/* Investment Data */}
             {hasInvestmentData && (
@@ -518,6 +567,12 @@ export default async function SharedPropertyPage({ params }: { params: Promise<{
                   <div className="flex justify-between">
                     <span className="text-slate-500">Parking</span>
                     <span className="font-medium text-slate-900">{property.parkingSpaces} space{property.parkingSpaces > 1 ? 's' : ''}</span>
+                  </div>
+                )}
+                {Number(property.parkingPrice) > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Parking space</span>
+                    <span className="font-medium text-slate-900">Optional, ${Number(property.parkingPrice).toLocaleString('en-US')}</span>
                   </div>
                 )}
                 {property.isGoldenVisaEligible && (

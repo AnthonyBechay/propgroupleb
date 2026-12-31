@@ -1,3 +1,4 @@
+import type { PaymentPlan } from '@/lib/payment-plans';
 // Core Types for PropGroup Application
 // Lebanon real estate platform
 
@@ -256,7 +257,10 @@ export interface Unit {
   unitNumber?: string | null;
   bedrooms?: number | null;
   bathrooms?: number | null;
+  /** The whole unit, balcony included: what the price is charged on. */
   areaSqm?: number | null;
+  livingAreaSqm?: number | null;
+  balconyAreaSqm?: number | null;
   floor?: number | null;
   lifecycle: UnitLifecycle;
   ownershipSource?: UnitOwnership | null;
@@ -304,7 +308,9 @@ export interface Building {
   totalFloors?: number | null;
   parkingSpaces?: number | null;
   highlightedFeatures?: string[] | null;
-  paymentPlans?: Array<{ name: string; kind: 'CASH' | 'INSTALLMENTS' | 'CUSTOM'; downPaymentPct?: number | null; months?: number | null; description?: string | null }> | null;
+  paymentPlans?: PaymentPlan[] | null;
+  /** Outside Lebanon: one optional parking space, in USD. */
+  parkingPrice?: number | string | null;
   hasGenerator: boolean;
   hasElevator: boolean;
   hasPool: boolean;

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
+  ClipboardList,
   Archive, ArrowUpDown, Building2, CircleDollarSign, Edit, Eye, EyeOff, Layers,
   ListChecks, Plus, SlidersHorizontal, Star, Tag, Trash2, X,
 } from 'lucide-react'
@@ -649,6 +650,18 @@ function RowActions({ b, onRemove, onToggleVisibility, toggling }: { b: any; onR
       >
         {hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
       </button>
+      {/^https?:\/\//i.test(b.internalUrl ?? '') && (
+        <a
+          href={b.internalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Check availability (office only)"
+          aria-label="Check availability"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+        >
+          <ClipboardList className="h-3.5 w-3.5" />
+        </a>
+      )}
       <Link
         href={`/admin/listings?buildingId=${b.id}`}
         title="Its listings"

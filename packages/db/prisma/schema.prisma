@@ -471,8 +471,18 @@ model Building {
   youtubeUrls    String[] @default([])
   virtualTourUrl String?
 
-  // Payment plans offered (full cash / installments / custom) — array of
-  // { name, kind: 'CASH'|'INSTALLMENTS'|'CUSTOM', downPaymentPct?, months?, description? }
+  /// Abroad, parking is optional and bought on top of the apartment: the price
+  /// of one space in this project, in USD.
+  parkingPrice Decimal?
+
+  /// The developer's availability sheet or system, for the office to check what
+  /// is left. Internal: in PRIVATE_FIELDS, never returned by public reads.
+  internalUrl String?
+
+  // The one place payment terms are kept. Array of { name, kind:
+  // 'CASH'|'INSTALLMENTS'|'CUSTOM', steps: [{ type, percent, months?, date?,
+  // label? }], interestFree?, description? }. See utils/payment-plans.ts; older
+  // rows have downPaymentPct/months instead of steps.
   paymentPlans Json?
 
   // SEO
@@ -619,7 +629,11 @@ model Unit {
   // Specs
   bedrooms      Int?
   bathrooms     Int?
+  /// The whole unit, balcony included: what the price per m² is charged on.
   areaSqm       Float?
+  /// The two parts of areaSqm, when they are known (living + balcony = areaSqm).
+  livingAreaSqm  Float?
+  balconyAreaSqm Float?
   floor         Int?
   parkingSpaces Int?   @default(0)
 
@@ -706,12 +720,14 @@ model UnitOption {
   id     String @id @default(cuid())
   unitId String
 
-  name               String // "Turnkey", "White Frame", "Black Frame", "Renovated"
+  name               String // "White frame", "Black frame", "Turnkey"; older rows may hold another name
   pricePerSqm        Decimal
   currency           Currency @default(USD)
+  // Not edited any more: payment terms belong to Building.paymentPlans. Still
+  // shown for a property that has no plan yet.
   initialPayment     Decimal?
   paymentPlanDetails Json?
-  // What this finish looks out at: one of SEA, MOUNTAIN, ROAD, PRIME. The view
+  // What this finish looks out at: one of SEA, PANORAMIC, MOUNTAIN, CITY. The view
   // decides the price, so each finish-and-view is its own row with its own price
   // per m² ("Black frame, sea view"). An array for the storefronts' sake.
   views              String[] @default([])

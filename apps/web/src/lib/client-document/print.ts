@@ -4,6 +4,7 @@
  */
 
 import { initialPaymentLabel } from '@/lib/initial-payment'
+import { parsePaymentPlans, planTotal, stepLabel } from '@/lib/payment-plans'
 import { BRANDS, brandFor, formatPhone, workingEmail, type BrandKey } from './brand'
 import { compare, type Comparison } from './compare'
 import type { DocDraft, DocLine, DocPhoto, DocProject, DocUnit, PlanStep } from './model'
@@ -159,6 +160,23 @@ const PLAN_LINE = /^(\d+(?:\.\d+)?)% down payment, the rest over (\d+) months?(?
  * The property's ways to pay. Amounts are worked out only when one price is on
  * offer; the monthly figure is the balance in equal parts and says "about".
  */
+/** "40-month payment plan: 10% initial payment, 50% in 40 monthly instalments, …" as steps. */
+function stagedPlan(text: string, money: (percentage: number) => string, price: number, currency?: string): PrintPlan | null {
+  const at = text.indexOf(': ')
+  if (at < 1 || text.slice(0, at).includes('%')) return null
+  const plan = parsePaymentPlans(text.slice(at + 2))[0]
+  const steps = plan?.steps ?? []
+  if (steps.length < 2 || planTotal(plan) !== 100) return null
+  return {
+    title: text.slice(0, at),
+    parts: steps.map(s => ({
+      label: stepLabel(s, plan.interestFree), percentage: s.percent!, amount: money(s.percent!),
+      detail: price && s.type === 'MONTHLY' && s.months ? `about ${formatMoney((price * s.percent!) / 100 / s.months, currency)} a month` : '',
+    })),
+    note: '',
+  }
+}
+
 function printPlans(lines: string[], steps: PlanStep[], line: DocLine | null, showPrices: boolean): { plans: PrintPlan[]; rest: string[] } {
   const price = showPrices && line?.price && !line.period ? line.price : 0
   const money = (percentage: number) => (price ? formatMoney((price * percentage) / 100, line!.currency) : '')
@@ -169,6 +187,8 @@ function printPlans(lines: string[], steps: PlanStep[], line: DocLine | null, sh
     const down = Number(found?.[1])
     const months = Number(found?.[2])
     if (!found || down >= 100 || !months) {
+      const staged = stagedPlan(text, money, price, line?.currency)
+      if (staged) { plans.push(staged); continue }
       // "30% down payment, 70% on completion" is the steps again, in words.
       const said = (text.match(/\d+(?:\.\d+)?(?=\s?%)/g) ?? []).map(Number)
       const repeatsSteps = steps.length > 0 && said.length === steps.length && steps.every(s => said.includes(s.percentage))
@@ -212,7 +232,7 @@ function printProject(p: DocProject, showPrices: boolean, links: boolean): Print
   const ownPlan = wholePlan(single ? lines[0].plan : [])
   const { plans, rest } = printPlans(paragraphs(p.planText).filter(allowed), ownPlan.length ? ownPlan : wholePlan(p.plan), lines.length === 1 ? lines[0] : null, showPrices)
 
-  const facts = p.facts.filter(f => f.show).map(f => ({ label: printable(f.label), value: printable(f.value) }))
+  const facts = p.facts.filter(f => f.show && allowed(f.value)).map(f => ({ label: printable(f.label), value: printable(f.value) }))
   if (single) {
     const [line] = single.lines
     facts.push(

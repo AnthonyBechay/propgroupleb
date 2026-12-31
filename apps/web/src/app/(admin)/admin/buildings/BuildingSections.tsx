@@ -14,8 +14,8 @@ import { CountryPicker } from '@/components/admin/CountryPicker'
 import { useState } from 'react'
 import { PropertyDescription } from '@/components/property/PropertyDescription'
 import {
-  Building2, CalendarClock, Coins, FileText, Image as ImageIcon, Loader2, MapPin,
-  Plus, Search, Sparkles, Trash2,
+  Building2, CalendarClock, Coins, ExternalLink, FileText, Image as ImageIcon, Loader2, Lock, MapPin,
+  Plus, Search, Sparkles, Trash2, Wallet,
 } from 'lucide-react'
 import { LocationFields } from '@/components/admin/LocationFields'
 import { OwnerPicker, type OwnerRef } from '@/components/admin/OwnerPicker'
@@ -28,8 +28,8 @@ import {
   NumberInput, SelectInput, TextInput, Textarea, Toggle, CheckboxCard, SegmentedControl,
 } from '@/components/admin/ui/form'
 import { Disclosure, FormSection } from '@/components/admin/ui/layout'
-import { PROPERTY_TYPE_GROUPS, typeLabel } from '@/lib/property-types'
 import { siteFor } from '@/lib/market'
+import type { PaymentPlan } from '@/lib/payment-plans'
 import { parseCoordinates, type BuildingFormState } from './building-form-state'
 
 export type Patch = (patch: Partial<BuildingFormState>) => void
@@ -97,18 +97,20 @@ function DescriptionPreview({ text }: { text: string }) {
 }
 
 export function BasicsSection({
-  f, set, disabled, owner, onOwnerChange, broker, onBrokerChange, unitCount, errors,
+  f, set, disabled, owner, onOwnerChange, broker, onBrokerChange, unitCount, isNew, errors,
 }: SectionProps & {
   owner: OwnerRef | null
   onOwnerChange: (o: OwnerRef | null) => void
   broker: BrokerRef | null
   onBrokerChange: (b: BrokerRef | null) => void
-  /** How many units the property already has — decides how type is presented. */
+  /** More than one unit makes it a development, which has a structure to set. */
   unitCount: number
+  isNew: boolean
   errors?: Record<string, string>
 }) {
   // "Listing structure" only means something for an actual development. For the
   // ordinary single-property listing it's noise, so we hide it.
+  const abroad = f.country !== 'LEBANON'
   const isDevelopment = unitCount > 1 || (f.kind && f.kind !== 'STANDALONE')
 
   return (
@@ -119,20 +121,37 @@ export function BasicsSection({
       icon={<Building2 className="h-4 w-4" />}
     >
       <div className="space-y-5">
-        {/* A project abroad is resold, not listed by an owner. Shown there only
-            when an owner is attached already (old data), so it can be removed. */}
-        {/* Owner and broker are separate: a broker is not the client selling.
-            Either may be empty. */}
+        {/* First, because the rest of the page follows from these two: which
+            website, which location fields, and whether it is a project priced by
+            finish or an apartment with its own price. */}
         <FieldGrid cols={2}>
-          {(f.country === 'LEBANON' || owner) && (
-            <OwnerPicker
-              value={owner}
-              onChange={onOwnerChange}
-              hint="The client who owns this property. Leave empty when a broker brought it, or for developer stock."
+          <Field label="Country" hint={<>Shows on <strong>{siteFor(f.country)}</strong>.</>}>
+            <CountryPicker
+              value={f.country}
+              onChange={(country) => set({
+                country,
+                // Lebanese administrative divisions don't survive a market change.
+                mohafazat: '', caza: '',
+                // What we add abroad is almost always a project still being built.
+                ...(isNew && country !== 'LEBANON' && !abroad ? { status: 'OFF_PLAN' } : {}),
+              })}
+              disabled={disabled}
+              className="w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             />
-          )}
-          <BrokerPicker value={broker} onChange={onBrokerChange} disabled={disabled} />
+          </Field>
+          <Field
+            label="Build status"
+            hint={abroad ? (f.status === 'OFF_PLAN' ? 'A project: unit types priced by their finishes.' : 'Ready: each apartment has its own price.') : undefined}
+          >
+            <SelectInput value={f.status} onChange={(e) => set({ status: e.target.value })} disabled={disabled}>
+              <option value="OFF_PLAN">Off-plan — not built yet</option>
+              <option value="NEW_BUILD">New build — never lived in</option>
+              <option value="RESALE">Resale — previously owned</option>
+            </SelectInput>
+          </Field>
         </FieldGrid>
+
+        {f.status === 'OFF_PLAN' && <DeliveryDates f={f} set={set} disabled={disabled} />}
 
         <Field
           label="Title"
@@ -149,44 +168,6 @@ export function BasicsSection({
             required
           />
         </Field>
-
-        <FieldGrid cols={2}>
-          <Field
-            label="Property type"
-            hint={
-              unitCount > 1
-                ? `This development has ${unitCount} units — set each one's type in Units & listings.`
-                : 'What is being sold or rented. This decides which fields appear below.'
-            }
-          >
-            {unitCount > 1 ? (
-              <div className="flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">
-                Mixed — set per unit
-              </div>
-            ) : (
-              <SelectInput
-                value={f.unitKind}
-                onChange={(e) => set({ unitKind: e.target.value })}
-                disabled={disabled}
-              >
-                {PROPERTY_TYPE_GROUPS.map((g) => (
-                  <optgroup key={g.group} label={g.label}>
-                    {g.kinds.map((k) => <option key={k} value={k}>{typeLabel(k)}</option>)}
-                  </optgroup>
-                ))}
-              </SelectInput>
-            )}
-          </Field>
-
-          <Field label="Build status" hint="Where the property is in its life.">
-            <SelectInput value={f.status} onChange={(e) => set({ status: e.target.value })} disabled={disabled}>
-              <option value="OFF_PLAN">Off-plan — not built yet</option>
-              <option value="NEW_BUILD">New build — never lived in</option>
-              <option value="RESALE">Resale — previously owned</option>
-            </SelectInput>
-          </Field>
-
-        </FieldGrid>
 
         {/* Publishing is a decision, not a dropdown among dropdowns — it is the
             one setting here that changes whether the public can see any of this. */}
@@ -216,6 +197,52 @@ export function BasicsSection({
             hint="Pushes it to the top of the catalogue and onto the homepage."
             disabled={disabled}
           />
+        </div>
+
+        <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+            <Lock className="h-3.5 w-3.5 text-slate-400" /> Office only
+            <span className="font-normal text-slate-500">— never on the website or in client documents</span>
+          </p>
+          {(abroad || f.internalUrl) && (
+            <Field
+              label="Availability link"
+              optional
+              hint="The developer’s sheet or system, to check which apartments are left."
+              error={errors?.internalUrl}
+            >
+              <div className="flex gap-2">
+                <TextInput
+                  type="url"
+                  value={f.internalUrl}
+                  onChange={(e) => set({ internalUrl: e.target.value })}
+                  placeholder="https://docs.google.com/spreadsheets/…"
+                  disabled={disabled}
+                  invalid={!!errors?.internalUrl}
+                  className="min-w-0 flex-1"
+                />
+                {isWebAddress(f.internalUrl) && (
+                  <a href={f.internalUrl.trim()} target="_blank" rel="noopener noreferrer"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    <ExternalLink className="h-3.5 w-3.5" /> Open
+                  </a>
+                )}
+              </div>
+            </Field>
+          )}
+          {/* Owner and broker are separate: a broker is not the client selling.
+              Either may be empty. A project abroad is resold, so its owner shows
+              only when one is attached already (old data), to be removable. */}
+          <FieldGrid cols={2}>
+            {(!abroad || owner) && (
+              <OwnerPicker
+                value={owner}
+                onChange={onOwnerChange}
+                hint="The client who owns this property. Leave empty when a broker brought it, or for developer stock."
+              />
+            )}
+            <BrokerPicker value={broker} onChange={onBrokerChange} disabled={disabled} />
+          </FieldGrid>
         </div>
 
         <Field
@@ -281,6 +308,25 @@ export function BasicsSection({
   )
 }
 
+/** The internal link is clicked, so it has to be a web address. */
+export const isWebAddress = (v: string) => /^https?:\/\/\S+\.\S+/i.test(v.trim())
+
+/** When it is finished and when keys go over. In the basics for off-plan, else with the figures. */
+function DeliveryDates({ f, set, disabled }: SectionProps) {
+  const inv = f.investment
+  const setInv = (patch: Partial<typeof inv>) => set({ investment: { ...inv, ...patch } })
+  return (
+    <FieldGrid cols={2}>
+      <Field label="Completion date" optional hint="When the building is finished.">
+        <TextInput type="date" value={inv.completionDate} onChange={(e) => setInv({ completionDate: e.target.value })} disabled={disabled} />
+      </Field>
+      <Field label="Handover date" optional hint="When keys go to the buyer. New payment plans start from it.">
+        <TextInput type="date" value={inv.handoverDate} onChange={(e) => setInv({ handoverDate: e.target.value })} disabled={disabled} />
+      </Field>
+    </FieldGrid>
+  )
+}
+
 // ── Location ──────────────────────────────────────────────────────────────────
 
 export function LocationSection({ f, set, disabled, errors }: SectionProps & { errors?: Record<string, string> }) {
@@ -308,27 +354,10 @@ export function LocationSection({ f, set, disabled, errors }: SectionProps & { e
     <FormSection
       id="location"
       title="Where it is"
-      description="Decides which website shows it, and how buyers find it on a map."
+      description="How buyers find it, by area and on a map."
       icon={<MapPin className="h-4 w-4" />}
     >
       <div className="space-y-4">
-        <Field
-          label="Country"
-          hint={<>This property will appear on <strong>{siteFor(f.country)}</strong>{f.country !== 'LEBANON' && <>, with the other international projects</>}.</>}
-          className="max-w-md"
-        >
-          <CountryPicker
-            value={f.country}
-            onChange={(country) => set({
-              country,
-              // Lebanese administrative divisions don't survive a market change.
-              mohafazat: '', caza: '',
-            })}
-            disabled={disabled}
-            className="w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/15"
-          />
-        </Field>
-
         <LocationFields
           country={f.country}
           value={{ mohafazat: f.mohafazat, caza: f.caza, city: f.city, neighborhood: f.neighborhood }}
@@ -472,7 +501,7 @@ export function BuildingSellingSection({
               disabled={disabled}
             />
           </Field>
-          <Field label="Parking spaces" optional>
+          <Field label="Parking spaces" optional hint="In the whole building.">
             <NumberInput
               value={f.parkingSpaces}
               onChange={(e) => set({ parkingSpaces: e.target.value })}
@@ -625,6 +654,8 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
   const inv = f.investment
   const setInv = (patch: Partial<typeof inv>) => set({ investment: { ...inv, ...patch } })
   const international = f.country !== 'LEBANON'
+  const offPlan = f.status === 'OFF_PLAN'
+  const extrasSet = [inv.serviceFee, inv.propertyTax, ...(offPlan ? [] : [inv.completionDate, inv.handoverDate])].filter(Boolean).length
 
   return (
     <FormSection
@@ -634,11 +665,6 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
       icon={<Coins className="h-4 w-4" />}
     >
       <div className="space-y-6">
-        <InlineNote tone="info">
-          These are the numbers on the ROI badge on every card, and the figures the
-          AI search sorts by. Until now there was nowhere in the back office to enter them.
-        </InlineNote>
-
         <div>
           <p className="mb-2.5 text-sm font-medium text-slate-700">Returns</p>
           <FieldGrid cols={4}>
@@ -682,31 +708,13 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
         </div>
 
         <div>
-          <p className="mb-2.5 text-sm font-medium text-slate-700">Money in</p>
+          <p className="mb-2.5 text-sm font-medium text-slate-700">Entry & rent</p>
           <FieldGrid cols={4}>
             <Field label="Entry price" optional hint="Smallest ticket into the project.">
               <MoneyInput
                 value={inv.minInvestment}
                 onChange={(e) => setInv({ minInvestment: e.target.value })}
                 placeholder="80000"
-                disabled={disabled}
-              />
-            </Field>
-            <Field label="Down payment" optional>
-              <NumberInput
-                unit="%" min="0" max="100"
-                value={inv.downPaymentPercentage}
-                onChange={(e) => setInv({ downPaymentPercentage: e.target.value })}
-                placeholder="30"
-                disabled={disabled}
-              />
-            </Field>
-            <Field label="Instalments" optional>
-              <NumberInput
-                unit="yrs" min="0"
-                value={inv.installmentYears}
-                onChange={(e) => setInv({ installmentYears: e.target.value })}
-                placeholder="3"
                 disabled={disabled}
               />
             </Field>
@@ -722,13 +730,9 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
         </div>
 
         <Disclosure
-          label="Running costs & delivery dates"
-          hint="Service fee · property tax · completion · handover"
-          badge={
-            [inv.serviceFee, inv.propertyTax, inv.completionDate, inv.handoverDate].filter(Boolean).length
-              ? `${[inv.serviceFee, inv.propertyTax, inv.completionDate, inv.handoverDate].filter(Boolean).length} set`
-              : undefined
-          }
+          label={offPlan ? 'Running costs' : 'Running costs & delivery dates'}
+          hint={offPlan ? 'Service fee · property tax' : 'Service fee · property tax · completion · handover'}
+          badge={extrasSet ? `${extrasSet} set` : undefined}
         >
           <FieldGrid cols={2}>
             <Field label="Service fee" optional hint="Per year.">
@@ -749,29 +753,14 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
             </Field>
           </FieldGrid>
 
-          <div>
-            <p className="mb-2.5 flex items-center gap-1.5 text-sm font-medium text-slate-700">
-              <CalendarClock className="h-3.5 w-3.5 text-slate-400" /> Delivery
-            </p>
-            <FieldGrid cols={2}>
-              <Field label="Completion date" optional hint="When the building is finished.">
-                <TextInput
-                  type="date"
-                  value={inv.completionDate}
-                  onChange={(e) => setInv({ completionDate: e.target.value })}
-                  disabled={disabled}
-                />
-              </Field>
-              <Field label="Handover date" optional hint="When keys go to the buyer.">
-                <TextInput
-                  type="date"
-                  value={inv.handoverDate}
-                  onChange={(e) => setInv({ handoverDate: e.target.value })}
-                  disabled={disabled}
-                />
-              </Field>
-            </FieldGrid>
-          </div>
+          {!offPlan && (
+            <div>
+              <p className="mb-2.5 flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                <CalendarClock className="h-3.5 w-3.5 text-slate-400" /> Delivery
+              </p>
+              <DeliveryDates f={f} set={set} disabled={disabled} />
+            </div>
+          )}
         </Disclosure>
 
         <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
@@ -811,15 +800,38 @@ export function InvestmentSection({ f, set, disabled }: SectionProps) {
 
 // ── Payment plans ─────────────────────────────────────────────────────────────
 
-export function PaymentPlansSection({ f, set }: SectionProps) {
+export function PaymentPlansSection({ f, set, disabled, oldTerms }: SectionProps & { oldTerms?: PaymentPlan | null }) {
+  const abroad = f.country !== 'LEBANON'
   return (
     <FormSection
       id="payment"
-      title="Payment plans"
-      description="Shown on the property page and in the PDF proposal."
-      icon={<Coins className="h-4 w-4" />}
+      title={abroad ? 'Payment plans & parking' : 'Payment plans'}
+      description="The one place for payment terms. Shown on the property page and in the PDF."
+      icon={<Wallet className="h-4 w-4" />}
     >
-      <PaymentPlansEditor value={f.paymentPlans} onChange={(paymentPlans) => set({ paymentPlans })} />
+      <div className="space-y-6">
+        <PaymentPlansEditor
+          value={f.paymentPlans}
+          onChange={(paymentPlans) => set({ paymentPlans })}
+          handoverDate={f.investment.handoverDate}
+          oldTerms={oldTerms}
+        />
+        {abroad && (
+          <Field
+            label="Price of a parking space"
+            optional
+            className="max-w-sm"
+            hint="Parking is never included with the apartment. Clients see it as optional, at this price."
+          >
+            <MoneyInput
+              value={f.parkingPrice}
+              onChange={(e) => set({ parkingPrice: e.target.value })}
+              placeholder="10000"
+              disabled={disabled}
+            />
+          </Field>
+        )}
+      </div>
     </FormSection>
   )
 }

@@ -16,9 +16,10 @@
  * the printed PDF and the shared link cannot disagree about what a property is.
  */
 
+import { planSteps, storefrontPlans, termPlans } from './payment-plans'
 import { deriveDisplayPrice, formatMoney, type PriceSource } from './derive-price'
 import { typeDef, typeLabel } from './property-types'
-import { prettyAttr } from './unit-attributes'
+import { finishViewLabel, prettyAttr } from './unit-attributes'
 
 export type ProposalProfile = 'investment' | 'residential'
 
@@ -63,6 +64,8 @@ export interface ProposalFact { label: string; value: string }
 
 export interface ProposalUnitOption {
   name: string
+  /** "sea view", or ''. The same finish has a price for each view. */
+  view: string
   pricePerSqm: number | null
   total: number | null
   currency: string
@@ -79,6 +82,8 @@ export interface ProposalUnit {
   bedrooms: number | null
   bathrooms: number | null
   areaSqm: number | null
+  /** "38 m² living + 7 m² balcony", when the split is known. */
+  areaSplit: string | null
   floor: number | null
   parkingSpaces: number | null
   furnishing: string | null
@@ -112,13 +117,7 @@ export interface ProposalInvestment {
   hasAny: boolean
 }
 
-export interface ProposalPaymentPlan {
-  name: string
-  kind: string
-  downPaymentPct: number | null
-  months: number | null
-  description: string | null
-}
+export type ProposalPaymentPlan = ReturnType<typeof storefrontPlans>[number]
 
 export interface ProposalDocumentFile {
   id: string
@@ -149,6 +148,8 @@ export interface Proposal {
   units: ProposalUnit[]
   investment: ProposalInvestment
   paymentPlans: ProposalPaymentPlan[]
+  /** The plans above are its payment terms, so nothing older is shown beside them. */
+  hasPlans: boolean
   documents: ProposalDocumentFile[]
   mapUrl: string | null
   virtualTourUrl: string | null
@@ -186,6 +187,9 @@ export function buildProposal(
 ): Proposal {
   const country = building?.country ?? 'LEBANON'
   const profile = profileFor(country)
+  const abroad = country !== 'LEBANON'
+  /** The first real payment plan: it replaces every older field about terms. */
+  const plan = termPlans(building?.paymentPlans)[0] ?? null
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const allUnits: any[] = Array.isArray(building?.units) ? building.units : []
@@ -199,11 +203,12 @@ export function buildProposal(
       const perSqm = num(o.pricePerSqm)
       return {
         name: o.name ?? 'Standard',
+        view: (o.views ?? []).map(finishViewLabel).join(' / ').toLowerCase(),
         pricePerSqm: perSqm,
         // The total is what a buyer actually pays; the rate is how it's quoted.
         total: perSqm != null && areaSqm != null ? Math.round(perSqm * areaSqm) : null,
         currency: o.currency ?? 'USD',
-        downPayment: num(o.initialPayment),
+        downPayment: plan ? null : num(o.initialPayment),
         description: o.description ?? null,
       }
     })
@@ -234,8 +239,9 @@ export function buildProposal(
       bedrooms: def.beds ? num(u.bedrooms) : null,
       bathrooms: def.baths ? num(u.bathrooms) : null,
       areaSqm,
+      areaSplit: num(u.livingAreaSqm) && num(u.balconyAreaSqm) ? `${num(u.livingAreaSqm)} m² living + ${num(u.balconyAreaSqm)} m² balcony` : null,
       floor: def.floor ? num(u.floor) : null,
-      parkingSpaces: num(u.parkingSpaces),
+      parkingSpaces: abroad ? null : num(u.parkingSpaces),
       furnishing: u.furnishing ? prettyAttr(u.furnishing) : null,
       ownership: u.ownership ? prettyAttr(u.ownership) : null,
       views: (u.views ?? []).map(prettyAttr),
@@ -268,8 +274,8 @@ export function buildProposal(
     capitalGrowth: num(inv.capitalGrowth),
     annualAppreciation: num(inv.annualAppreciation),
     minInvestment: num(inv.minInvestment),
-    downPaymentPercentage: num(inv.downPaymentPercentage),
-    installmentYears: num(inv.installmentYears),
+    downPaymentPercentage: plan ? num(planSteps(plan).find((s) => s.type === 'INITIAL')?.percent) : num(inv.downPaymentPercentage),
+    installmentYears: plan ? null : num(inv.installmentYears),
     averageRentPerMonth: num(inv.averageRentPerMonth),
     serviceFee: num(inv.serviceFee),
     propertyTax: num(inv.propertyTax),
@@ -307,6 +313,7 @@ export function buildProposal(
     if (sole.bedrooms != null) facts.push({ label: 'Bedrooms', value: String(sole.bedrooms) })
     if (sole.bathrooms != null) facts.push({ label: 'Bathrooms', value: String(sole.bathrooms) })
     if (sole.areaSqm != null) facts.push({ label: typeDef(sole.kind).areaLabel.replace(' (m²)', ''), value: `${sole.areaSqm} m²` })
+    if (sole.areaSplit) facts.push({ label: 'Of which', value: sole.areaSplit })
     if (sole.floor != null) facts.push({ label: 'Floor', value: sole.floor === 0 ? 'Ground' : String(sole.floor) })
     if (sole.parkingSpaces) facts.push({ label: 'Parking', value: `${sole.parkingSpaces} space${sole.parkingSpaces === 1 ? '' : 's'}` })
     if (sole.furnishing) facts.push({ label: 'Furnishing', value: sole.furnishing })
@@ -329,6 +336,7 @@ export function buildProposal(
       facts.push({ label: 'Bedrooms', value: lo === hi ? String(lo) : `${lo}–${hi}` })
     }
   }
+  if (abroad && num(building?.parkingPrice)) facts.push({ label: 'Parking', value: `Optional, ${formatMoney(num(building.parkingPrice)!, 'USD')}` })
   if (building?.builtYear) facts.push({ label: 'Built', value: String(building.builtYear) })
   if (building?.totalFloors) facts.push({ label: 'Floors', value: String(building.totalFloors) })
   if (building?.status) facts.push({ label: 'Status', value: STATUS_LABELS[building.status] ?? prettyAttr(building.status) })
@@ -362,14 +370,8 @@ export function buildProposal(
     amenities: AMENITIES.filter(([key]) => building?.[key]).map(([, label]) => label),
     units,
     investment,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    paymentPlans: (building?.paymentPlans ?? []).map((p: any) => ({
-      name: p.name ?? 'Plan',
-      kind: p.kind ?? 'CUSTOM',
-      downPaymentPct: num(p.downPaymentPct),
-      months: num(p.months),
-      description: p.description ?? null,
-    })),
+    paymentPlans: storefrontPlans(building?.paymentPlans),
+    hasPlans: !!plan,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     documents: (building?.documents ?? []).map((d: any) => ({
       id: d.id,

@@ -1,3 +1,4 @@
+import { finishName } from './unit-fields.js';
 import { prisma } from '@propgroup/db';
 import { logger } from './logger.js';
 import { team } from '../services/assignment.service.js';
@@ -167,6 +168,23 @@ export async function normaliseCrmData(): Promise<void> {
       changed++;
     }
     return `${changed} of ${options.length} finishes moved to one view`;
+  });
+
+  // The view list became sea, panoramic sea, mountain, city: prime is panoramic,
+  // road is city, and a "City view" the previous list pushed into the note comes
+  // back. The three finishes get one spelling. Any other name is left as typed.
+  await once('unit_option_finish_and_view_names_v1', async () => {
+    const options = await prisma.unitOption.findMany({ select: { id: true, name: true, description: true, views: true } });
+    let changed = 0;
+    for (const o of options) {
+      const noted = !o.views.length && /^city view\.?$/i.test((o.description ?? '').trim());
+      const views = noted ? ['CITY'] : o.views.map((v) => (v === 'PRIME' ? 'PANORAMIC' : v === 'ROAD' ? 'CITY' : v));
+      const name = finishName(o.name);
+      if (name === o.name && views.join() === o.views.join()) continue;
+      await prisma.unitOption.update({ where: { id: o.id }, data: { name, views, ...(noted ? { description: null } : {}) } });
+      changed++;
+    }
+    return `${changed} of ${options.length} finishes renamed`;
   });
 
   await once('crm_clear_derived_followups_v1', async () => {

@@ -6,6 +6,7 @@ import { authenticateToken, requireAdmin, logAdminAction, optionalAuthenticateTo
 import { asyncHandler } from '../utils/errors.js';
 import { shouldCountView, countBuildingView } from '../utils/view-counting.js';
 import { logger } from '../utils/logger.js';
+import { finishName, finishViewSchema, paymentPlansSchema, withTotalArea } from '../utils/unit-fields.js';
 import { sendSuccess, sendCreated, sendPaginated, sendNotFound, sendError } from '../utils/response.js';
 import { parsePagination, buildPaginationResponse } from '../utils/pagination.js';
 import { BUILDING_LIST_INCLUDE, BUILDING_DETAIL_INCLUDE } from '../utils/prisma-includes.js';
@@ -165,13 +166,13 @@ const buildingSchema = z.object({
   // and the back office stopped calling that route. So in practice no property
   // managed from here could ever have any of it.
   investmentData: investmentDataSchema.optional().nullable(),
-  paymentPlans: z.array(z.object({
-    name: z.string(),
-    kind: z.enum(['CASH', 'INSTALLMENTS', 'CUSTOM']),
-    downPaymentPct: z.number().optional().nullable(),
-    months: z.number().optional().nullable(),
-    description: z.string().optional().nullable(),
-  })).optional().nullable(),
+  paymentPlans: paymentPlansSchema.optional().nullable(),
+  // One parking space in this project, in USD, bought on top of the apartment.
+  parkingPrice: z.number().min(0).optional().nullable(),
+  // It becomes a link the office clicks, so only a web address will do.
+  internalUrl: z.string().trim().max(2000)
+    .regex(/^https?:\/\//i, 'The internal link must start with http:// or https://')
+    .optional().nullable(),
 });
 
 const unitCreateSchema = z.object({
@@ -181,6 +182,9 @@ const unitCreateSchema = z.object({
   bedrooms: z.number().int().optional().nullable(),
   bathrooms: z.number().int().optional().nullable(),
   areaSqm: z.number().optional().nullable(),
+  // With a living area, areaSqm is worked out from the two (withTotalArea).
+  livingAreaSqm: z.number().min(0).optional().nullable(),
+  balconyAreaSqm: z.number().min(0).optional().nullable(),
 
   // A repeatable type ("1 bedroom" in a development) rather than one specific
   // apartment. Types never sell out — we broker them, we don't own the stock.
@@ -441,7 +445,7 @@ router.post(
     });
     if (!building) { sendNotFound(res, 'Building'); return; }
 
-    const data = unitCreateSchema.parse(req.body);
+    const data = withTotalArea(unitCreateSchema.parse(req.body));
     const unit = await prisma.unit.create({
       data: {
         ...data,
@@ -480,14 +484,14 @@ router.post(
 // managed through the legacy /api/properties route.
 
 const optionSchema = z.object({
-  name: z.string().min(1).max(120),
+  name: z.string().min(1).max(120).transform(finishName),
   // Required in the schema — an option without a price per m² can't be quoted.
   pricePerSqm: z.number().min(0),
   currency: z.enum(['USD', 'LBP']).default('USD'),
   initialPayment: z.number().min(0).max(100).optional().nullable(),
   description: z.string().max(2000).optional().nullable(),
   // No default: an update that leaves it out must not wipe it.
-  views: z.array(z.enum(['SEA', 'MOUNTAIN', 'ROAD', 'PRIME'])).max(1).optional(),
+  views: z.array(finishViewSchema).max(1).optional(),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   paymentPlanDetails: z.any().optional().nullable(),
 });

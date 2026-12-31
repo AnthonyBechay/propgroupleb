@@ -259,6 +259,28 @@ RESALE (off-plan whose handover has passed counts as ready on the storefront).
 - Storefront filter: "Ready to move in / Off-plan" in
   `propgroup/apps/web/src/components/properties/ProjectExplorer.tsx` (`?ready=`).
 
+### Projects abroad: finishes, area, parking, payment plans
+
+- **Unit types** come from `lib/property-types.ts` (`unitTypeGroups`). "One
+  bedroom" is `kind: APARTMENT` + `bedrooms: 1`, not a new enum value. Types no
+  longer offered still show on a unit that has one.
+- **Finishing is a row, not a field**: `FinishingTable.tsx`, one row per finish
+  and view with its own price per m² (white frame, black frame, turnkey). A
+  project's unit has no furnishing.
+- **`Unit.areaSqm` is the total the client pays for**; `livingAreaSqm` and
+  `balconyAreaSqm` are its parts, and the total is their sum when both are set
+  (`withTotalArea` in `utils/unit-fields.ts`).
+- **`Building.parkingPrice`** (USD, one space): parking abroad is optional and
+  paid, so units abroad never advertise parking of their own.
+- **`Building.internalUrl`** is the developer's availability sheet, office only.
+  It is in `PRIVATE_FIELDS`; never put it in a mapper, a document or the assistant.
+- **`Building.paymentPlans` is the only place payment terms are typed.** Each
+  plan is a list of steps adding up to 100%. Any plan that is not "cash"
+  replaces the older fields (`investmentData.paymentPlan*`, an option's
+  `initialPayment`/`paymentPlanDetails`) everywhere. The wording is in
+  `payment-plans.ts`, kept identical in `apps/backend/src/utils`,
+  `apps/web/src/lib` and `propgroup/apps/backend/src/utils`: change all three.
+
 ### Who can see what
 
 - **`Building.visibility = HIDDEN` hides everything under it.** Public reads
@@ -281,8 +303,7 @@ public.
 
 That is what broke the property flow: hidden properties were missing from
 `/admin/buildings`, and `/admin/buildings/:id` got a 404, opened an **empty
-form**, and each save added a blank `VACANT` unit (`syncSoleUnitKind` saw "no
-units" in the empty payload).
+form**, and each save added a blank `VACANT` unit.
 
 So every admin page that needs staff data is a client page using
 `lib/api/use-admin-data.ts` (`adminGet`, `adminGetAllBuildings`,
@@ -298,9 +319,7 @@ never rendered without its record.** Do not reintroduce a server-side
    then optionally `POST /api/listings` ("Put it on the market now").
 2. **Admin, existing property** — `/admin/buildings/:id` → `PropertyForm`
    (building fields, `PUT /api/buildings/:id`) + `UnitsManager` (units,
-   options, and per-unit listings via `ListingPanels`). Saving re-reads the
-   units from the API before syncing the sole unit's type; it never trusts the
-   page-load snapshot.
+   finishes, and per-unit listings via `ListingPanels`).
 3. **Admin, listings screen** — `/admin/listings/new` and `/admin/listings/:id`
    → `ListingForm`. Same `POST/PUT /api/listings`. Listings has no menu entry;
    it is reached from each property's row (tag icon) and from Units & pricing.
@@ -944,7 +963,7 @@ When generating new share links, always go through the `ShareToken` table. Don't
 - **Meta messaging is back** — WhatsApp (via YCloud, coexistence), Instagram DMs and Lead Ads. `routes/webhooks.ts` receives (`/api/webhooks/meta` for Meta's own format, `/api/webhooks/ycloud` for the real WhatsApp number), `services/messaging-intake.service.ts` stores threads in `Conversation`/`ChatMessage` and creates a `Lead` only for ad-driven or form enquiries, `services/messaging-send.service.ts` replies, `routes/inbox.ts` + `crm/InboxView.tsx` are the CRM inbox. Coexistence requires Tech Provider status, so a business cannot self-onboard its own number — never add the real number in the Meta app's API Setup, it would be removed from the phone. Not built: media download, Messenger, comments. Nothing here has been exercised against live YCloud traffic yet.
 - **The chat assistant is the second permitted AI use** (`services/auto-reply.service.ts`), added at the owner's request, and it runs on **Google Gemini** (`config/chat-ai.ts`), not Claude — Gemini takes voice notes as audio in the same call that writes the reply. Claude stays SEO-only, with one exception: when every Gemini model is unavailable, `fallbackReply()` in the same service has Claude write a plain holding reply (no stock search, no voice notes) so a client is not left in silence. It is triggered by public inbound messages, so it is off unless `AUTO_REPLY_ENABLED=true` and `GEMINI_API_KEY` is set, answers only ad/form leads unless `AUTO_REPLY_AUDIENCE=all`, is capped per thread and per day, and stops once a person replies. **One hard dollar stop covers every model and feature** (`utils/ai-budget.ts`: `AI_DAILY_BUDGET_USD`, `AI_MONTHLY_BUDGET_USD`) — both `config/ai.ts` and `config/chat-ai.ts` check it before each call. A reply is deliberately ONE message (text plus any properties under it), because Meta bills per message. Abroad it offers projects and never rentals; Lebanon is property by property with sale and rent kept apart (`CatalogueCard.deal`). Sending a property — by the assistant or from the Inbox — puts a deal on the board at "Details sent", and an ad naming a project opens an "Enquiry" (`services/deal-sync.service.ts`); deals only move forward from there. The model list in `chat-ai.ts` is hardcoded like the Claude one. It offers stock through `services/catalogue.service.ts`, whose `CatalogueCard` holds only what the public site shows — never load owner, commission or internal notes into it. What it learns about a client fills **empty** fields on the client straight away (`services/chat-client-update.service.ts`, `applyToLead`, with a NOTE in the client's history); only a detail that would replace a value already on file waits as a `LeadSuggestion` for a person. It never overwrites what the team entered. A client offering a property (owner or broker) is filed as an owner submission with `source=CHAT` and the chat's photos (`save_property_offer` → `savePropertyOffer`), so sellers appear in `/admin/submissions` next to the website form's. Every model call (Claude too) writes an `AiUsage` row, shown on the CRM Overview.
 - **Off means off for the chat assistant.** Automatic replies never answer a message that arrived before the assistant was last switched on (`switchedOnAt` in the settings, `aiResumedAt` on a chat); "Step aside" also skips the quiet sweep and has no 24-hour limit on a team reply; and every off switch is re-checked just before sending. Only a person pressing "Reply now" gets past them.
-- **A finish has one view** from a short list (`FINISH_VIEW_OPTIONS`: sea, mountain, road, prime), and each finish-and-view is its own row with its own price per m². `views` stays an array in the API so the storefronts did not change. Free-text notes can no longer be added; old ones show until removed. **`Building.distanceToSea`** is in metres and is the only distance the assistant may quote.
+- **A finish has one view** from a short list (`FINISH_VIEW_OPTIONS`: sea, panoramic sea, mountain, city), and each finish-and-view is its own row with its own price per m². `views` stays an array in the API so the storefronts did not change. Free-text notes can no longer be added; old ones show until removed. **`Building.distanceToSea`** is in metres and is the only distance the assistant may quote.
 - **A renamed property keeps its old address.** Changing a title changes the slug; the old one goes into `Building.previousSlugs`, both slug lookups (`/api/buildings/slug/:slug`, `/api/properties/:id`) fall back to it, and propgrp.com's property page redirects to the current slug.
 - **An ad lead gets something to look at by the second reply.** When the advert names no project, the assistant sends the best one or two from the preferred list with its first answer after the name instead of asking budget, bedrooms and features first. `isInvestor` is set only when the client's own words say investing (`INVEST_WORDS`, checked in code, because the prompt rule alone was ignored). A properties list the model types out instead of calling `send_listings` is still attached (`stripToolText` returns its refs), and markdown in a reply is turned into WhatsApp text (`whatsappText`). The answer to "what is your full name?" is saved by `noteNameFromReply` on every message, not only when the assistant stays out. WhatsApp's ready-made ad greeting (`AD_GREETING`) counts as an ad even when Meta sends no referral.
 - **Lebanese, not Syrian or formal.** `LEBANESE_LATIN`/`LEBANESE_ARABIC` tell the model to stay Lebanese even when the client speaks another dialect or sends the formal ad greeting, and `languageProblem` catches what slips through in code: Syrian/Gulf Arabizi (`NOT_LEBANESE_LATIN`: "mesah'to", "bitall3", "kashfo", "teqsif", "hada") and formal Arabic script (`FORMAL_ARABIC`: "سأزودك", "يمكنك", "لدينا"). Either sends the reply through `rewriteLanguage` before it goes out. Add a word there only if it never occurs in Lebanese or English.

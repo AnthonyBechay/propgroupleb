@@ -1,3 +1,4 @@
+import { asPlans, planLine, planTitle } from '../utils/payment-plans.js';
 import { prisma } from '@propgroup/db';
 import { FLAT_PROPERTY_INCLUDE } from '../routes/properties.js';
 import { mapBuildingToProperty } from '../utils/property-mapper.js';
@@ -330,11 +331,8 @@ export interface PropertyFacts {
 function paymentPlansOf(building: any, p: Record<string, any>): string[] {
   const inv = (p.investmentData ?? {}) as Record<string, any>;
   const out = new Set<string>();
-  for (const plan of building.paymentPlans ?? []) {
-    const terms = [
-      plan.downPaymentPct ? `${plan.downPaymentPct}% down` : null,
-      plan.months ? `${plan.downPaymentPct ? 'the rest' : 'paid'} over ${plan.months} months` : null,
-    ].filter(Boolean).join(', ');
+  for (const plan of asPlans(building.paymentPlans)) {
+    const terms = plan.kind === 'CASH' ? '' : planLine(plan);
     const about = typeof plan.description === 'string' ? cut(plan.description.trim(), 160) : '';
     if (terms || about) out.add([terms, about].filter(Boolean).join(' — '));
   }
@@ -431,6 +429,8 @@ export function cardCaption(card: CatalogueCard): string {
  * commission. Units that are sold, reserved or off the market are left out.
  * `ref` may be a unit's code ("PG-1059-2"), which finds its building.
  */
+const viewWords = (views: string[], join: string) => views.map((v) => (v === 'PANORAMIC' ? 'panoramic sea' : v.toLowerCase())).join(join);
+
 /** Whether a finish comes furnished, for the names the office uses. Unknown names stay unknown. */
 const finishIsFurnished = (name: unknown): boolean | undefined =>
   typeof name !== 'string' ? undefined : /turn.?key/i.test(name) ? true : /(black|white).?frame/i.test(name) ? false : undefined;
@@ -466,7 +466,8 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
         type: u.propertyType ?? undefined,
         bedrooms: u.bedrooms,
         bathrooms: u.bathrooms || undefined,
-        area: u.area ? `${u.area} m²` : undefined,
+        // The price per m² is charged on the whole area, balcony included.
+        area: u.area ? `${u.area} m²${u.livingArea && u.balconyArea ? ` in total (${u.livingArea} living + ${u.balconyArea} balcony)` : ''}` : undefined,
         floor: u.floor ?? undefined,
         views: raw?.views?.length ? raw.views.join(', ').toLowerCase() : undefined,
         features: raw?.features?.length ? raw.features.join(', ').toLowerCase() : undefined,
@@ -477,7 +478,7 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
         options: [...(u.options as Array<Record<string, any>>)].sort((a, b) => a.pricePerSqm - b.pricePerSqm).map((o) => ({
           finish: o.name,
           furnished: finishIsFurnished(o.name),
-          view: Array.isArray(o.views) && o.views.length ? o.views.join(', ').toLowerCase() : undefined,
+          view: Array.isArray(o.views) && o.views.length ? viewWords(o.views, ', ') : undefined,
           price: money(o.pricePerSqm * (u.area || 0), o.currency),
           pricePerSqm: money(o.pricePerSqm, o.currency),
           // Up to 100 is a percentage of the price. Above that, the old Georgian
@@ -497,7 +498,7 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
     .filter((x) => x.amount > 0)
     .sort((a, b) => a.amount - b.amount)[0];
   const priceNote = cheapest && Math.round(cheapest.amount) === Math.round(card.price)
-    ? `${formatPrice(card).replace(/^from /, '')} is only ${cheapest.u.name} in ${cheapest.o.name}${cheapest.o.views?.length ? `, ${cheapest.o.views.join(' and ').toLowerCase()} view` : ''}${finishIsFurnished(cheapest.o.name) === false ? ', not furnished' : ''}. Other finishes, views and sizes cost more: see units.`
+    ? `${formatPrice(card).replace(/^from /, '')} is only ${cheapest.u.name} in ${cheapest.o.name}${cheapest.o.views?.length ? `, ${viewWords(cheapest.o.views, ' and ')} view` : ''}${finishIsFurnished(cheapest.o.name) === false ? ', not furnished' : ''}. Other finishes, views and sizes cost more: see units.`
     : undefined;
 
   const amenities = [
@@ -523,10 +524,11 @@ export async function propertyDetails(ref: string): Promise<Record<string, unkno
     about: clip(p.shortDescription, 300) ?? clip(p.description, 700),
     highlights: p.highlightedFeatures?.length ? p.highlightedFeatures : undefined,
     amenities: amenities.length ? amenities : undefined,
+    parking: Number(p.parkingPrice) > 0 ? `optional, not included in the price: ${money(Number(p.parkingPrice), 'USD')} for one space` : undefined,
     paymentPlans: Array.isArray((building as any).paymentPlans) && (building as any).paymentPlans.length
       ? (building as any).paymentPlans.map((pp: any) => ({
-          name: pp.name, kind: pp.kind, downPaymentPercent: pp.downPaymentPct ?? undefined,
-          months: pp.months ?? undefined, about: clip(pp.description, 200),
+          name: planTitle(pp), kind: pp.kind, terms: (pp.kind !== 'CASH' && planLine(pp)) || undefined,
+          about: clip(pp.description, 200),
         }))
       : undefined,
     investment: Object.values(inv).some((v) => v != null && v !== false && !(Array.isArray(v) && v.length === 0)) ? {

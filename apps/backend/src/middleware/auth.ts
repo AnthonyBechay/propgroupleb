@@ -206,6 +206,8 @@ const PRIVATE_FIELDS = new Set([
   // The outside broker behind a property, and what we owe him.
   'broker',
   'brokerId',
+  // The developer's availability sheet, for the office only.
+  'internalUrl',
   'ownerName',
   'ownerPhone',
   'ownerUserId',

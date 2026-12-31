@@ -27,6 +27,9 @@
  *     pricePerSqm x areaSqm. Verified: Tonino 45m2 x $4000 = $180,000.
  *   - Amenities are direct boolean columns on the building, not a name list.
  */
+
+import { finishTerms, storefrontPlans } from './payment-plans.js';
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** First non-nullish value among the given keys. */
@@ -80,15 +83,16 @@ function toPropertyType(value: unknown): string | null {
 }
 
 /** Map a shared UnitOption onto the legacy `UnitOption` shape. */
-export function mapUnitOption(option: any, unitId: string): Record<string, unknown> {
+export function mapUnitOption(option: any, unitId: string, terms: ReturnType<typeof finishTerms> = null): Record<string, unknown> {
   return {
     id: pick<string>(option, 'id') ?? '',
     unitId,
     name: pick<string>(option, 'name', 'title', 'label') ?? 'Standard',
     pricePerSqm: toNumber(pick(option, 'pricePerSqm', 'price_per_sqm')) ?? 0,
     currency: pick<string>(option, 'currency') ?? 'USD',
-    initialPayment: toNumber(pick(option, 'initialPayment', 'downPayment')) ?? null,
-    paymentPlanDetails: pick(option, 'paymentPlanDetails', 'paymentPlan') ?? null,
+    // The property's own plan wins; a finish's old terms show only without one.
+    initialPayment: terms ? terms.initialPayment : toNumber(pick(option, 'initialPayment', 'downPayment')) ?? null,
+    paymentPlanDetails: terms ? terms.paymentPlanDetails : pick(option, 'paymentPlanDetails', 'paymentPlan') ?? null,
     description: pick<string>(option, 'description', 'notes') ?? null,
     /** SEA, MOUNTAIN… — what this finish looks out at. */
     views: toArray<string>(pick(option, 'views')),
@@ -102,7 +106,11 @@ export function mapUnitOption(option: any, unitId: string): Record<string, unkno
  * Map a shared Unit (+ its options) onto the legacy `Unit` shape.
  * `areaSqm` becomes `area`; `kind` becomes `propertyType`.
  */
-export function mapUnit(unit: any, propertyId: string): Record<string, unknown> {
+export function mapUnit(
+  unit: any,
+  propertyId: string,
+  { terms = null, abroad = false }: { terms?: ReturnType<typeof finishTerms>; abroad?: boolean } = {},
+): Record<string, unknown> {
   const id = pick<string>(unit, 'id') ?? '';
 
   return {
@@ -113,9 +121,13 @@ export function mapUnit(unit: any, propertyId: string): Record<string, unknown> 
     propertyType: toPropertyType(pick(unit, 'kind', 'propertyType', 'type')),
     bedrooms: toNumber(pick(unit, 'bedrooms', 'beds')) ?? 0,
     bathrooms: toNumber(pick(unit, 'bathrooms', 'baths')) ?? 0,
+    /** The whole unit, balcony included: what the price per m² is charged on. */
     area: toNumber(pick(unit, 'areaSqm', 'area')) ?? 0,
+    livingArea: toNumber(pick(unit, 'livingAreaSqm')) ?? null,
+    balconyArea: toNumber(pick(unit, 'balconyAreaSqm')) ?? null,
     floor: toNumber(pick(unit, 'floor')) ?? null,
-    parkingSpaces: toNumber(pick(unit, 'parkingSpaces')) ?? 0,
+    // Abroad no apartment comes with parking: it is bought on top (`parkingPrice`).
+    parkingSpaces: abroad ? 0 : toNumber(pick(unit, 'parkingSpaces')) ?? 0,
     notes: pick<string>(unit, 'notes', 'description') ?? null,
     images: toArray<string>(pick(unit, 'images', 'photos')),
     // `lifecycle` (DRAFT/…) is an editorial state on the shared side, not a
@@ -135,7 +147,7 @@ export function mapUnit(unit: any, propertyId: string): Record<string, unknown> 
     updatedAt: pick(unit, 'updatedAt') ?? null,
     /** Human reference code, e.g. "PG-1059-2" — clients quote these. */
     referenceCode: pick<string>(unit, 'ref', 'referenceCode', 'code') ?? null,
-    options: toArray(pick(unit, 'options', 'unitOptions')).map((o) => mapUnitOption(o, id)),
+    options: toArray(pick(unit, 'options', 'unitOptions')).map((o) => mapUnitOption(o, id, terms)),
   };
 }
 
@@ -281,7 +293,10 @@ export function mapBuildingToProperty(
 ): Record<string, unknown> {
   const id = pick<string>(building, 'id') ?? '';
 
-  const units = toArray(pick(building, 'units')).map((u) => mapUnit(u, id));
+  const rawPlans = pick(building, 'paymentPlans');
+  const terms = finishTerms(rawPlans);
+  const country = normaliseEnum(pick(building, 'country')) ?? 'LEBANON';
+  const units = toArray(pick(building, 'units')).map((u) => mapUnit(u, id, { terms, abroad: country !== 'LEBANON' }));
 
   // Listings may hang off the building or its units. Georgian stock has none;
   // this keeps the path open for markets that do.
@@ -296,6 +311,13 @@ export function mapBuildingToProperty(
 
   const { price, currency } = derivePrice(listings, units);
   const investmentData = mapInvestmentData(building, id);
+  if (terms && investmentData) {
+    // Older fields saying the same thing, often something else by now.
+    investmentData.downPaymentPercentage = terms.initialPayment;
+    investmentData.paymentPlan = null;
+    investmentData.paymentPlanDetails = null;
+    investmentData.installmentYears = null;
+  }
   const stats = deriveUnitStats(units);
 
   const property: Record<string, unknown> = {
@@ -312,8 +334,12 @@ export function mapBuildingToProperty(
     builtYear: toNumber(pick(building, 'builtYear', 'yearBuilt')) ?? null,
     floors: toNumber(pick(building, 'totalFloors', 'floors')) ?? null,
     parkingSpaces: toNumber(pick(building, 'parkingSpaces')) ?? 0,
+    /** One parking space, in USD, optional and on top of the apartment. */
+    parkingPrice: toNumber(pick(building, 'parkingPrice')) ?? null,
+    /** Every way to pay, already worded. The one source for payment terms. */
+    paymentPlans: storefrontPlans(rawPlans),
 
-    country: normaliseEnum(pick(building, 'country')) ?? 'LEBANON',
+    country,
     city: pick<string>(building, 'city') ?? null,
     district: pick<string>(building, 'neighborhood', 'neighbourhood', 'district') ?? null,
     address: pick<string>(building, 'address') ?? null,
