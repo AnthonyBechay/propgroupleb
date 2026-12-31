@@ -214,7 +214,7 @@ function linesOf(unit: Raw, projectListings: Raw[], first: PaymentPlan | null = 
     const plan = first ? null : o.paymentPlanDetails
     return line(o.id, upperFirst(printable(o.name)) || 'Standard', perSqm && area ? Math.round(perSqm * area) : null, o.currency, {
       view: (o.views ?? []).map((v: string) => FINISH_VIEW_OPTIONS.find(x => x.value === v)?.label.replace(/ view$/, '') ?? prettyAttr(v)).join(' and ').replace(/(.+)/, '$1 view'),
-      initialPayment: positive(first ? planSteps(first).find(s => s.type === 'INITIAL')?.percent : o.initialPayment),
+      initialPayment: positive(first ? planSteps(first).find(s => s.type === 'INITIAL' && s.percent)?.percent : o.initialPayment),
       note: printable(o.description).split('\n').map(s => s.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean).join(', '),
       plan: steps(plan),
       planNote: printable(plan?.summary),

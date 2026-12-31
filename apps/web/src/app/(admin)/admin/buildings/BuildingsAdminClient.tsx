@@ -655,8 +655,8 @@ function RowActions({ b, onRemove, onToggleVisibility, toggling }: { b: any; onR
           href={b.internalUrl}
           target="_blank"
           rel="noopener noreferrer"
-          title="Check availability (office only)"
-          aria-label="Check availability"
+          title="Developer link: what is for sale (office only)"
+          aria-label="Open the developer link"
           className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
         >
           <ClipboardList className="h-3.5 w-3.5" />

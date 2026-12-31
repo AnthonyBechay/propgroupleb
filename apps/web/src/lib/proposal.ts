@@ -274,7 +274,7 @@ export function buildProposal(
     capitalGrowth: num(inv.capitalGrowth),
     annualAppreciation: num(inv.annualAppreciation),
     minInvestment: num(inv.minInvestment),
-    downPaymentPercentage: plan ? num(planSteps(plan).find((s) => s.type === 'INITIAL')?.percent) : num(inv.downPaymentPercentage),
+    downPaymentPercentage: plan ? num(planSteps(plan).find((s) => s.type === 'INITIAL' && s.percent)?.percent) : num(inv.downPaymentPercentage),
     installmentYears: plan ? null : num(inv.installmentYears),
     averageRentPerMonth: num(inv.averageRentPerMonth),
     serviceFee: num(inv.serviceFee),

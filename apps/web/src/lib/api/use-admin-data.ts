@@ -25,6 +25,19 @@ export async function adminGet<T>(path: string): Promise<T> {
   return (body.data ?? body) as T
 }
 
+/** Send something, and get the answer or the server's own words for what went wrong. */
+export async function adminPost<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || data.error || `It did not work (HTTP ${res.status}).`)
+  return (data.data ?? data) as T
+}
+
 /** Every building, both markets, hidden ones included. The API caps a page at 100. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function adminGetAllBuildings(): Promise<any[]> {

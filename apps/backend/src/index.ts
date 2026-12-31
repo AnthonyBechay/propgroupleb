@@ -39,6 +39,7 @@ import portfolioRoutes from './routes/portfolio.js';
 import adminRoutes from './routes/admin.js';
 import agentRoutes from './routes/agent.js';
 import aiSeoRoutes from './routes/ai-seo.js';
+import aiPropertyRoutes from './routes/ai-property.js';
 import analyticsRoutes from './routes/analytics.js';
 import contentRoutes from './routes/content.js';
 import contactRoutes from './routes/contact.js';
@@ -351,6 +352,7 @@ app.use('/api/auth/reset-password', authLimiter);
 // what it was written for: /api/ai-seo spends model credits per call and
 // /api/contact puts mail in someone's inbox.
 app.use('/api/ai-seo', expensiveLimiter);
+app.use('/api/ai-property', expensiveLimiter);
 app.use('/api/contact', expensiveLimiter);
 // The client signing page is public: a visitor guessing tokens gets 30 tries.
 app.use('/api/viewing-agreements/public', expensiveLimiter);
@@ -412,6 +414,7 @@ app.all('/api/ai-search/*', (_req, res) => {
 });
 
 app.use('/api/ai-seo', aiSeoRoutes);
+app.use('/api/ai-property', aiPropertyRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/content', contentRoutes);
 app.use('/api/contact', contactRoutes);

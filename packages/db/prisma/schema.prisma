@@ -485,6 +485,11 @@ model Building {
   // rows have downPaymentPct/months instead of steps.
   paymentPlans Json?
 
+  /// The AI's last comparison of the description with the property's details:
+  /// { at, hash, remarks: [{ quote, issue, section }], dismissed: [] }.
+  /// Office only (PRIVATE_FIELDS). See routes/ai-property.ts.
+  contentCheck Json?
+
   // SEO
   slug            String?  @unique
   // Addresses this property had before a rename. Renaming the title changes

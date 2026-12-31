@@ -37,6 +37,10 @@ export const paymentPlansSchema = z.array(z.object({
   steps: z.array(z.object({
     type: z.enum(['INITIAL', 'AFTER', 'MONTHLY', 'HANDOVER', 'OTHER']),
     percent: z.number().min(0).max(100).optional().nullable(),
+    // A fixed amount in USD instead of a share; per month for MONTHLY.
+    amount: z.number().min(0).max(100_000_000).optional().nullable(),
+    amountFrom: z.boolean().optional().nullable(),
+    period: z.string().max(60).optional().nullable(),
     months: z.number().int().min(0).max(600).optional().nullable(),
     date: z.string().max(30).optional().nullable(),
     label: z.string().max(200).optional().nullable(),

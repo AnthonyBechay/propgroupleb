@@ -37,7 +37,18 @@ export type AllowedModel = (typeof ALLOWED_MODELS)[number];
 export const AI_MODEL: AllowedModel = 'claude-haiku-4-5-20251001';
 
 /** Hard ceiling per response, regardless of what a caller asks for. */
-const MAX_OUTPUT_TOKENS = 600;
+const MAX_OUTPUT_TOKENS = 1200;
+
+/**
+ * Filling a whole property (twenty units, their finishes, a description) does
+ * not fit in that. Only this feature gets more room and more time: at most about
+ * 2 cents of output, and still well inside Cloudflare's 100 seconds.
+ */
+const FILL_OUTPUT_TOKENS = 5000;
+const FILL_TIMEOUT_MS = 75_000;
+
+/** A picture for the model to read, base64 without the data: prefix. */
+export type AiImage = { mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string };
 
 /**
  * Master switch. AI stays off unless `AI_ENABLED=true` is set explicitly.
@@ -64,7 +75,7 @@ let client: Anthropic | null = null;
  *
  * 20 seconds with no retry means the worst case is ~20s, so THIS server always
  * answers first, with a real message. Haiku writes these 600-token replies in a
- * few seconds; a request still running at 20s is broken, not slow.
+ * few seconds (1,200 for the longest); a request still running at 20s is broken, not slow.
  */
 function getClient(): Anthropic {
   return new Anthropic({ timeout: 20_000, maxRetries: 0 });
@@ -131,9 +142,11 @@ function assertAllowedModel(model: string): asserts model is AllowedModel {
 
 export type GuardedMessageParams = {
   system?: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-  /** Clamped to MAX_OUTPUT_TOKENS. */
+  messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AiImage[] }>;
+  /** Clamped to MAX_OUTPUT_TOKENS (FILL_OUTPUT_TOKENS for 'property-fill'). */
   maxTokens?: number;
+  /** What it was for, on the AI usage page. */
+  feature?: 'seo' | 'property-check' | 'payment-plan' | 'property-fill';
 };
 
 /**
@@ -153,7 +166,9 @@ export async function createMessage(params: GuardedMessageParams) {
 
   if (!client) client = getClient();
 
-  const maxTokens = Math.min(params.maxTokens ?? MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS);
+  const fill = params.feature === 'property-fill';
+  const ceiling = fill ? FILL_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS;
+  const maxTokens = Math.min(params.maxTokens ?? ceiling, ceiling);
 
   const startedAt = Date.now();
   const response = await client.messages.create({
@@ -161,8 +176,16 @@ export async function createMessage(params: GuardedMessageParams) {
     max_tokens: maxTokens,
     ...(params.system ? { system: wellFormed(params.system) } : {}),
     // Half an emoji anywhere in the text and the whole request is refused.
-    messages: params.messages.map((m) => ({ ...m, content: wellFormed(m.content) })),
-  });
+    messages: params.messages.map(({ role, content, images }) => ({
+      role,
+      content: images?.length
+        ? [
+            ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType, data: i.data } })),
+            { type: 'text' as const, text: wellFormed(content) },
+          ]
+        : wellFormed(content),
+    })),
+  }, fill ? { timeout: FILL_TIMEOUT_MS } : undefined);
 
   // Cost visibility: without this, a runaway loop is invisible until the bill.
   const u = response.usage;
@@ -176,7 +199,7 @@ export async function createMessage(params: GuardedMessageParams) {
   void prisma.aiUsage
     .create({
       data: {
-        feature: 'seo',
+        feature: params.feature ?? 'seo',
         model: AI_MODEL,
         inputTokens: u.input_tokens ?? 0,
         outputTokens: u.output_tokens ?? 0,

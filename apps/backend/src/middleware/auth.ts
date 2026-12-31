@@ -208,6 +208,8 @@ const PRIVATE_FIELDS = new Set([
   'brokerId',
   // The developer's availability sheet, for the office only.
   'internalUrl',
+  // Remarks for the office about what the page gets wrong.
+  'contentCheck',
   'ownerName',
   'ownerPhone',
   'ownerUserId',

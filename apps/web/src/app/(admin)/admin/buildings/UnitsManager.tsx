@@ -12,7 +12,7 @@ import { ConfirmDialog } from '@/components/admin/ui/ConfirmDialog'
 import { InlineNote } from '@/components/admin/ui/form'
 import { EmptyState, FormSection } from '@/components/admin/ui/layout'
 import { PriceSummary } from '@/components/admin/ui/PriceSummary'
-import { typeDef, typeLabel } from '@/lib/property-types'
+import { typeDef, typeLabel, unitTypeChoice, unitTypeChoiceLabel } from '@/lib/property-types'
 import { buildingRefOf, unitRef } from '@/lib/reference'
 import { cn } from '@/lib/utils'
 import { SavedFinishingTable } from './FinishingTable'
@@ -548,7 +548,8 @@ export function UnitsManager({
             {units.map((unit: any) => {
               const editOpen = expanded?.id === unit.id && expanded?.mode === 'unit-edit'
               const def = typeDef(unit.kind)
-              const label = unit.name || typeLabel(unit.kind)
+              const kindName = unitTypeChoiceLabel(unitTypeChoice(unit.kind, unit.bedrooms))
+              const label = unit.name || kindName
               const ref = unitRef(unit, units.length, unit.ref ? buildingRefOf(unit.ref) : null)
               return (
                 <li key={unit.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -558,8 +559,8 @@ export function UnitsManager({
                         {ref && <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500">{ref}</span>}
                         <span className="text-base font-semibold text-slate-900">{label}</span>
                         {/* The type only when the name doesn't already say it ("Studio Studio"). */}
-                        {unit.name && unit.name.trim().toLowerCase() !== typeLabel(unit.kind).toLowerCase() && (
-                          <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500 ring-1 ring-slate-200">{typeLabel(unit.kind)}</span>
+                        {unit.name && unit.name.trim().toLowerCase() !== kindName.toLowerCase() && (
+                          <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500 ring-1 ring-slate-200">{kindName}</span>
                         )}
                         {unit.lifecycle && unit.lifecycle !== 'FOR_SALE' && (
                           <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', LIFECYCLE_COLORS[unit.lifecycle] ?? 'bg-slate-100 text-slate-500')}>

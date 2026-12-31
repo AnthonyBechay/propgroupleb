@@ -18,6 +18,8 @@
  *   4. nothing, and the site shows no price at all
  */
 
+import { unitTypeChoice, unitTypeChoiceLabel } from './property-types'
+
 export type PriceSource = 'listing' | 'option' | 'asking' | 'none'
 
 export interface DerivedPrice {
@@ -80,7 +82,7 @@ export function deriveDisplayPrice(units: any[], buildingListings: any[] = []): 
           price: total,
           currency: option.currency ?? 'USD',
           source: 'option',
-          explanation: `${area} m² × ${option.currency === 'LBP' ? '' : '$'}${perSqm.toLocaleString()}/m² on the “${option.name ?? 'Standard'}” finish.`,
+          explanation: `${units.length > 1 && (unit.name || unit.unitNumber) ? `${unit.name || unit.unitNumber}: ` : ''}${area} m² × ${option.currency === 'LBP' ? '' : '$'}${perSqm.toLocaleString()}/m² ${option.name ?? 'Standard'}.`,
         }
       }
     }
@@ -104,6 +106,41 @@ export function deriveDisplayPrice(units: any[], buildingListings: any[] = []): 
     source: 'none',
     explanation: 'Nothing here carries a price, so the website will show this property without one.',
   }
+}
+
+/**
+ * What each type costs, cheapest first: "Studio $115,573 – $121,550". Two studios
+ * at different prices per m² is normal (the floor and the view set the price), so
+ * the back office shows the range instead of only the lowest figure.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function pricesByType(units: any[]): Array<{ label: string; min: number; max: number; units: number; currency: string }> {
+  const types = new Map<string, { label: string; min: number; max: number; units: number; currency: string }>()
+  for (const unit of units) {
+    const area = toNumber(unit?.areaSqm) ?? 0
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const live = (unit?.listings ?? []).filter((l: any) => isLive(l) && l.intent !== 'FOR_RENT')
+    // A live listing wins over the finishes, as it does on the website.
+    const offers = (live.length
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ? live.map((l: any) => ({ price: toNumber(l.price) ?? 0, currency: l.currency ?? 'USD' }))
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      : (unit?.options ?? []).map((o: any) => ({ price: Math.round((toNumber(o.pricePerSqm) ?? 0) * area), currency: o.currency ?? 'USD' }))
+    ).filter((o: { price: number }) => o.price > 0)
+    if (!offers.length) continue
+    const label = unitTypeChoiceLabel(unitTypeChoice(unit.kind ?? 'APARTMENT', unit.bedrooms))
+    const currency = offers[0].currency
+    const prices = offers.map((o: { price: number }) => o.price)
+    const key = `${label}-${currency}`
+    const seen = types.get(key)
+    types.set(key, {
+      label, currency,
+      min: Math.min(...prices, seen?.min ?? Infinity),
+      max: Math.max(...prices, seen?.max ?? 0),
+      units: (seen?.units ?? 0) + 1,
+    })
+  }
+  return [...types.values()].sort((a, b) => a.min - b.min)
 }
 
 export function formatMoney(price: number, currency: string): string {

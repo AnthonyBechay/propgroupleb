@@ -8,6 +8,7 @@ import { AI_MODEL, aiFailureMessage, checkAiAccess, createText, isAiEnabled } fr
 import { logger } from '../utils/logger.js';
 import { countryLabel } from '../utils/market.js';
 import { cut } from '../utils/text.js';
+import { parseJsonReply } from '../utils/ai-json.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import type { AuthenticatedRequest } from '../types/index.js';
 
@@ -52,19 +53,6 @@ const MOHAFAZAT_LABELS: Record<string, string> = {
   SOUTH: 'South Lebanon', BEKAA: 'Bekaa', NABATIEH: 'Nabatieh',
   AKKAR: 'Akkar', BAALBEK_HERMEL: 'Baalbek-Hermel',
 };
-
-/** Strip ```json fences / prose and parse the first JSON object in a model reply. */
-function parseJsonReply(text: string): Record<string, unknown> | null {
-  const cleaned = text.replace(/```json\s*|\s*```/g, '').trim();
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  if (start === -1 || end === -1 || end < start) return null;
-  try {
-    return JSON.parse(cleaned.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
 
 function clamp(v: unknown, max: number): string | undefined {
   if (typeof v !== 'string') return undefined;

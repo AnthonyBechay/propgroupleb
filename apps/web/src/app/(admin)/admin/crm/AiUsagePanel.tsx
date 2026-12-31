@@ -15,7 +15,7 @@ interface Usage {
   byFeature: Array<{ feature: string; model: string; calls: number; inputTokens: number; outputTokens: number; costUsd: number }>
 }
 
-const FEATURE_LABEL: Record<string, string> = { 'chat-reply': 'Chat assistant', seo: 'SEO writing' }
+const FEATURE_LABEL: Record<string, string> = { 'chat-reply': 'Chat assistant', seo: 'SEO writing', 'property-check': 'Property check', 'payment-plan': 'Reading payment plans', 'property-fill': 'Filling a property' }
 
 const usd = (n: number) => (n > 0 && n < 0.01 ? '< $0.01' : `$${n.toFixed(2)}`)
 

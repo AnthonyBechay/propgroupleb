@@ -15,7 +15,14 @@ export type PlanStepType = 'INITIAL' | 'AFTER' | 'MONTHLY' | 'HANDOVER' | 'OTHER
 
 export interface PlanStep {
   type: PlanStepType;
+  /** A share of the price. A step has this or `amount`, not both. */
   percent?: number | null;
+  /** A fixed amount in USD. For MONTHLY, what is paid each month. */
+  amount?: number | null;
+  /** The amount is a minimum: "starting from $1,000". */
+  amountFrom?: boolean | null;
+  /** MONTHLY: over which time, as words: "during 2027", "until May 2030". */
+  period?: string | null;
   /** AFTER: how many months later. MONTHLY: how many instalments. */
   months?: number | null;
   /** HANDOVER: when, as YYYY-MM-DD. Shown as month and year. */
@@ -60,10 +67,17 @@ function monthYear(raw: string | null | undefined): string {
 
 /** What a step is, without its percentage: "40 monthly instalments (interest-free)". */
 export function stepLabel(step: PlanStep, interestFree?: boolean | null): string {
+  const amount = Number(step.amount) > 0 ? `${step.amountFrom ? 'from ' : ''}$${Number(step.amount).toLocaleString('en-US')}` : '';
+  const period = step.period?.trim() ? ` ${step.period.trim()}` : '';
+  if (amount && step.type === 'MONTHLY') {
+    const line = `${amount} a month${step.months ? ` for ${step.months} months` : ''}${period}${interestFree ? ' (interest-free)' : ''}`;
+    return line.charAt(0).toUpperCase() + line.slice(1);
+  }
+  if (amount) return `${stepLabel({ ...step, amount: null }, interestFree)}: ${amount}`;
   switch (step.type) {
     case 'INITIAL': return 'Initial payment';
     case 'AFTER': return step.months ? `After ${step.months} month${step.months === 1 ? '' : 's'}` : 'Second payment';
-    case 'MONTHLY': return `${step.months ? `${step.months} monthly` : 'Monthly'} instalments${interestFree ? ' (interest-free)' : ''}`;
+    case 'MONTHLY': return `${step.months ? `${step.months} monthly` : 'Monthly'} instalments${period}${interestFree ? ' (interest-free)' : ''}`;
     case 'HANDOVER': return `On handover${monthYear(step.date) ? ` (${monthYear(step.date)})` : ''}`;
     default: return step.label?.trim() || 'Payment';
   }
@@ -81,8 +95,8 @@ export function planLine(plan: PaymentPlan): string {
   return planSteps(plan)
     .map((s) => {
       const label = stepLabel(s, plan.interestFree);
-      if (!s.percent) return label;
       const words = s.type === 'OTHER' ? label : label.charAt(0).toLowerCase() + label.slice(1);
+      if (!s.percent) return words;
       return `${s.percent}% ${s.type === 'MONTHLY' ? 'in ' : ''}${words}`;
     })
     .join(', ');
@@ -110,13 +124,20 @@ export function finishTerms(raw: unknown): { initialPayment: number | null; paym
   const steps = planSteps(plan);
   if (!steps.length) return { initialPayment: null, paymentPlanDetails: null };
   const monthly = steps.find((s) => s.type === 'MONTHLY' && s.months && s.percent);
+  // Fixed amounts have no share of their own: together they pay what the percentages leave.
+  const fixed = steps.find((s) => !s.percent && Number(s.amount) > 0);
+  const rest = 100 - steps.reduce((sum, s) => sum + (Number(s.percent) || 0), 0);
+  const shares: PlanStep[] = steps.flatMap((s) =>
+    s === fixed && rest > 0
+      ? [s.type === 'MONTHLY' ? { type: 'MONTHLY', percent: rest } : { type: 'OTHER', percent: rest, label: 'Fixed payments' }]
+      : s.percent ? [s] : []);
   const type = { INITIAL: 'upfront', MONTHLY: 'installment', HANDOVER: 'handover' } as Record<string, string>;
   return {
-    initialPayment: steps.find((s) => s.type === 'INITIAL')?.percent ?? null,
+    initialPayment: steps.find((s) => s.type === 'INITIAL' && s.percent)?.percent ?? null,
     paymentPlanDetails: {
       summary: planTitle(plan),
       ...(monthly ? { installmentMonths: monthly.months, installmentFrequency: 'monthly' } : {}),
-      milestones: steps.map((s) => ({ label: stepLabel(s, plan.interestFree), percentage: s.percent ?? 0, ...(type[s.type] ? { type: type[s.type] } : {}) })),
+      milestones: shares.map((s) => ({ label: stepLabel(s, plan.interestFree), percentage: s.percent ?? 0, ...(type[s.type] ? { type: type[s.type] } : {}) })),
     },
   };
 }

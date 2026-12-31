@@ -29,6 +29,8 @@ import { FinishingTable, type UnitOption } from './FinishingTable'
 import { AreaFields, EMPTY_AREA, UnitTypeField, type AreaState } from './UnitFields'
 
 export interface FirstUnit extends AreaState {
+  /** Its number or name, when the AI read one. */
+  name: string
   bedrooms: string
   bathrooms: string
   floor: string
@@ -47,7 +49,7 @@ export interface FirstListing {
   rentPeriod: string
 }
 
-export const EMPTY_FIRST_UNIT: FirstUnit = { bedrooms: '', bathrooms: '', ...EMPTY_AREA, floor: '', options: [] }
+export const EMPTY_FIRST_UNIT: FirstUnit = { name: '', bedrooms: '', bathrooms: '', ...EMPTY_AREA, floor: '', options: [] }
 
 export const EMPTY_FIRST_LISTING: FirstListing = {
   enabled: true,

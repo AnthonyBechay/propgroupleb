@@ -29,6 +29,9 @@ import {
   type FirstListing, type FirstUnit,
 } from './FirstUnitSection'
 import { UnitsManager } from './UnitsManager'
+import { ContentCheckCard, type ContentCheck } from './ContentCheckCard'
+import { adminPost } from '@/lib/api/use-admin-data'
+import { FillFromCard, PendingUnitsCard, createReadUnit, type ReadUnit } from './FillFromCard'
 import { ProjectCommissionSection } from './ProjectCommissionSection'
 import { useAuth } from '@/contexts/AuthContext'
 import { canSeeMoney } from '@/lib/permissions'
@@ -84,6 +87,11 @@ export function PropertyForm({ initialData, buildingId }: Props) {
   const [firstUnit, setFirstUnit] = useState<FirstUnit>(EMPTY_FIRST_UNIT)
   const [firstListing, setFirstListing] = useState<FirstListing>(EMPTY_FIRST_LISTING)
 
+  /** Units the AI read. They are created when the property is saved. */
+  const [pendingUnits, setPendingUnits] = useState<ReadUnit[]>([])
+  /** Bumped to make the units manager load again. */
+  const [unitsKey, setUnitsKey] = useState(0)
+
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const inFlight = useRef(false)
@@ -92,7 +100,33 @@ export function PropertyForm({ initialData, buildingId }: Props) {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
 
-  const snapshot = () => JSON.stringify({ form, ownerId: owner?.id ?? null, brokerId: broker?.id ?? null, firstUnit, firstListing })
+  const [check, setCheck] = useState<ContentCheck | null>(initialData?.contentCheck ?? null)
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState<string | null>(null)
+
+  /** Compares the saved description with the saved details. Only on a click: each run costs tokens. */
+  async function runCheck() {
+    setChecking(true)
+    setCheckError(null)
+    try {
+      setCheck(await adminPost<ContentCheck>(`/api/ai-property/check/${buildingId}`))
+    } catch (e) {
+      setCheckError(e instanceof Error ? e.message : 'The check did not run.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function dismissRemark(quote: string) {
+    try {
+      setCheck(await adminPost<ContentCheck>(`/api/ai-property/check/${buildingId}/dismiss`, { quote }))
+    } catch (e) {
+      setCheckError(e instanceof Error ? e.message : 'Could not hide it.')
+    }
+  }
+
+  const snapshot = (pending = pendingUnits) =>
+    JSON.stringify({ form, ownerId: owner?.id ?? null, brokerId: broker?.id ?? null, firstUnit, firstListing, pending })
   const baseline = useRef(snapshot())
   const dirty = snapshot() !== baseline.current
   useUnsavedChanges(
@@ -208,11 +242,15 @@ export function PropertyForm({ initialData, buildingId }: Props) {
       }
 
       if (isEdit) {
-        baseline.current = snapshot()
+        const missed = await createPending(buildingId!)
+        setPendingUnits(missed)
+        if (pendingUnits.length) setUnitsKey((k) => k + 1)
+        // Unsaved units keep the page "unsaved", so saving again retries only them.
+        baseline.current = snapshot([])
         inFlight.current = false
         setSaving(false)
         setSaved(true)
-        toast({ title: 'Saved', description: `${form.title} is up to date.` })
+        if (!missed.length) toast({ title: 'Saved', description: `${form.title} is up to date.` })
         setTimeout(() => setSaved(false), 2500)
         router.refresh()
         return
@@ -227,6 +265,7 @@ export function PropertyForm({ initialData, buildingId }: Props) {
       }
 
       await createFirstUnitAndListing(newId)
+      await createPending(newId)
       const onMarket = project ? firstUnit.options.length > 0 : firstListing.enabled
 
       toast({
@@ -247,6 +286,26 @@ export function PropertyForm({ initialData, buildingId }: Props) {
     }
   }
 
+  /** Creates the units the AI read, one by one, and answers with those that failed. */
+  async function createPending(id: string): Promise<ReadUnit[]> {
+    const missed: ReadUnit[] = []
+    const noPrice: string[] = []
+    for (const u of pendingUnits) {
+      const result = await createReadUnit(apiUrl, id, u, project)
+      if (result === 'failed') missed.push(u)
+      if (result === 'no-price') noPrice.push(u.name || unitTypeChoiceLabel(unitTypeChoice(u.kind, u.bedrooms)))
+    }
+    if (missed.length) {
+      toast({
+        title: `${missed.length} unit${missed.length === 1 ? ' was' : 's were'} not added`,
+        description: isEdit ? 'They are still in the list. Save again to retry.' : 'Add them under Units & pricing.',
+        variant: 'destructive',
+      })
+    }
+    if (noPrice.length) toast({ title: 'Check these prices', description: `Not fully saved: ${noPrice.join(', ')}.`, variant: 'destructive' })
+    return missed
+  }
+
   async function createFirstUnitAndListing(newBuildingId: string) {
     const lifecycle = project ? 'FOR_SALE' : firstListing.enabled
       ? (firstListing.intent === 'FOR_RENT' ? 'FOR_RENT' : 'FOR_SALE')
@@ -261,8 +320,9 @@ export function PropertyForm({ initialData, buildingId }: Props) {
         bedrooms: firstUnit.bedrooms !== '' ? Number(firstUnit.bedrooms) : null,
         bathrooms: firstUnit.bathrooms !== '' ? Number(firstUnit.bathrooms) : null,
         ...areaPayload(form.unitKind, firstUnit),
-        floor: !project && firstUnit.floor !== '' ? Number(firstUnit.floor) : null,
-        ...(project ? { isUnitType: true, name: unitTypeChoiceLabel(unitTypeChoice(form.unitKind, firstUnit.bedrooms)) } : {}),
+        floor: (!project || firstUnit.name) && firstUnit.floor !== '' ? Number(firstUnit.floor) : null,
+        name: firstUnit.name || (project ? unitTypeChoiceLabel(unitTypeChoice(form.unitKind, firstUnit.bedrooms)) : null),
+        ...(project ? { isUnitType: true } : {}),
         // Photos live on the property, not duplicated onto the unit.
         lifecycle,
       }),
@@ -413,17 +473,15 @@ export function PropertyForm({ initialData, buildingId }: Props) {
           isEdit ? (
             <>
               {/* The things you reach for when a client is on the phone. */}
-              {isWebAddress(form.internalUrl) && (
-                <a
-                  href={form.internalUrl.trim()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="The developer’s availability link. Office only."
+              <a
+                  {...(isWebAddress(form.internalUrl)
+                    ? { href: form.internalUrl.trim(), target: '_blank', rel: 'noopener noreferrer' }
+                    : { href: '#developer-link' })}
+                  title="What the developer has for sale. Office only."
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
                 >
-                  <ClipboardList className="h-3.5 w-3.5" /> Check availability
-                </a>
-              )}
+                  <ClipboardList className="h-3.5 w-3.5" /> {isWebAddress(form.internalUrl) ? 'Developer link' : 'Add developer link'}
+              </a>
               <Link
                 href={`/admin/buildings/${buildingId}/proposal`}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
@@ -454,6 +512,20 @@ export function PropertyForm({ initialData, buildingId }: Props) {
         <form onSubmit={handleSubmit} className="min-w-0 max-w-6xl flex-1 space-y-6">
           {error && <InlineNote tone="error">{error}</InlineNote>}
 
+          <FillFromCard
+            form={form}
+            isNew={!isEdit}
+            firstUnitEmpty={!firstUnit.areaSqm && !firstUnit.options.length && !firstListing.price}
+            savedUnits={units}
+            onForm={set}
+            onFirstUnit={(unit, listing) => {
+              setFirstUnit((p) => ({ ...p, ...unit }))
+              setFirstListing((p) => ({ ...p, ...listing }))
+            }}
+            onUnits={(read) => setPendingUnits((p) => [...p, ...read])}
+            disabled={saving}
+          />
+
           <BasicsSection
             f={form}
             set={set}
@@ -467,12 +539,25 @@ export function PropertyForm({ initialData, buildingId }: Props) {
             disabled={saving}
           />
 
+          {isEdit && (
+            <ContentCheckCard
+              check={check}
+              busy={checking}
+              error={checkError}
+              blocked={!form.description.trim() ? 'Write the full description first.' : dirty ? 'Save your changes first: it checks the saved property.' : null}
+              onRun={runCheck}
+              onDismiss={dismissRemark}
+            />
+          )}
+
           <LocationSection f={form} set={set} errors={fieldErrors} disabled={saving} />
 
           {/* The same slot in both modes — inline before the first save,
               because units can't exist without a property to hang off. */}
+          <PendingUnitsCard units={pendingUnits} project={project} onChange={setPendingUnits} disabled={saving} />
           {isEdit ? (
             <UnitsManager
+              key={unitsKey}
               // Abroad, off-plan is a project priced by finish; ready stock is
               // individual apartments — see UnitsManager.
               abroad={abroad}

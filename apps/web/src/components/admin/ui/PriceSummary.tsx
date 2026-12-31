@@ -13,8 +13,8 @@
  * failure into an obvious one.
  */
 
-import { AlertTriangle, ArrowRight, Tag } from 'lucide-react'
-import { deriveDisplayPrice, formatMoney } from '@/lib/derive-price'
+import { AlertTriangle, Tag } from 'lucide-react'
+import { deriveDisplayPrice, formatMoney, pricesByType } from '@/lib/derive-price'
 import { cn } from '@/lib/utils'
 
 export function PriceSummary({
@@ -28,16 +28,17 @@ export function PriceSummary({
 }) {
   const derived = deriveDisplayPrice(units, buildingListings)
   const missing = derived.source === 'none'
+  const types = units.length > 1 ? pricesByType(units) : []
 
   return (
     <div
       className={cn(
         'flex flex-wrap items-start gap-3 rounded-xl border px-4 py-3.5',
-        missing ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50',
+        missing ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50',
         className,
       )}
     >
-      <span className={cn('mt-0.5 shrink-0', missing ? 'text-amber-600' : 'text-emerald-600')}>
+      <span className={cn('mt-0.5 shrink-0', missing ? 'text-amber-600' : 'text-slate-500')}>
         {missing ? <AlertTriangle className="h-4 w-4" /> : <Tag className="h-4 w-4" />}
       </span>
       <div className="min-w-0 flex-1">
@@ -51,15 +52,21 @@ export function PriceSummary({
           </>
         ) : (
           <>
-            <p className="text-sm text-emerald-900">
-              The website will show{' '}
-              <strong className="font-bold">{formatMoney(derived.price, derived.currency)}</strong>
-              {units.length > 1 && <span className="font-normal"> — the lowest, as &ldquo;from&rdquo;</span>}
+            <p className="text-sm text-slate-700">
+              Price on the website:{' '}
+              <strong className="font-bold text-slate-900">{units.length > 1 && 'from '}{formatMoney(derived.price, derived.currency)}</strong>
             </p>
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-emerald-800">
-              <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-              {derived.explanation}
-            </p>
+            <p className="mt-1 text-xs text-slate-500">{derived.explanation}</p>
+            {types.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                {types.map((t) => (
+                  <li key={`${t.label}-${t.currency}`}>
+                    <span className="font-medium text-slate-800">{t.label}{t.units > 1 ? ` (${t.units})` : ''}</span>{' '}
+                    {formatMoney(t.min, t.currency)}{t.max > t.min && ` – ${formatMoney(t.max, t.currency)}`}
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         )}
       </div>

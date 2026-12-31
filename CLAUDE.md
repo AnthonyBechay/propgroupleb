@@ -189,10 +189,10 @@ Things to be careful of when changing this API:
   `propgroup/apps/backend/src/utils/shared-mappers.ts` is the only consumer that
   matters, and it reads several candidate key names per value to survive drift.
 
-### The SEO contract — the only AI in the platform
+### The SEO contract
 
-`routes/ai-seo.ts` (`POST /api/ai-seo/generate`) is the **only** endpoint in
-either repo that may call Claude. Admin-gated, driven by the "Auto-write SEO"
+`routes/ai-seo.ts` (`POST /api/ai-seo/generate`) and `routes/ai-property.ts` are
+the **only** routes in either repo that may call Claude. Admin-gated, driven by the "Auto-write SEO"
 action in `admin/buildings/BuildingForm.tsx`, writing `Building.metaTitle` /
 `metaDescription` — which the Georgia storefront then treats as authoritative.
 
@@ -211,7 +211,7 @@ independent guards:
    Deliberately not env-driven, so a mis-set variable cannot pick an expensive
    model.
 3. **`createMessage()` takes no `model` argument.** Callers cannot pass one.
-   Output is capped at 600 tokens and each call logs its estimated cost.
+   Output is capped at 1,200 tokens (5,000 for filling a property) and each call logs its estimated cost.
 
 **Why this exists:** `/api/ai-search` had three *unauthenticated* endpoints
 calling Claude per request, behind only a 1000-req/15-min limiter — roughly
@@ -221,7 +221,7 @@ feature, its admin panel, its settings route and its frontend entry points were
 all removed; `/api/ai-search` now answers `410 Gone`.
 
 **Do not** add another AI endpoint, import the SDK elsewhere, or reintroduce AI
-search. The one exception since then is chat auto-reply (see Known deferred work). If a new AI feature is genuinely needed, it goes through
+search. The exceptions since then are chat auto-reply (see Known deferred work) and the property form (`ai-property.ts`). If a new AI feature is genuinely needed, it goes through
 `createMessage()` and stays admin-gated.
 ---
 
@@ -272,14 +272,40 @@ RESALE (off-plan whose handover has passed counts as ready on the storefront).
   (`withTotalArea` in `utils/unit-fields.ts`).
 - **`Building.parkingPrice`** (USD, one space): parking abroad is optional and
   paid, so units abroad never advertise parking of their own.
-- **`Building.internalUrl`** is the developer's availability sheet, office only.
+- **`Building.internalUrl`** is the "Developer link" (their sheet of everything for sale), office only.
   It is in `PRIVATE_FIELDS`; never put it in a mapper, a document or the assistant.
 - **`Building.paymentPlans` is the only place payment terms are typed.** Each
-  plan is a list of steps adding up to 100%. Any plan that is not "cash"
+  plan is a list of steps, each a share of the price (`percent`) or a fixed
+  amount in USD (`amount`, per month for MONTHLY, with `amountFrom` and
+  `period`). Without fixed amounts the shares add up to 100%; with them, the
+  amounts pay for the rest (`planComplete`). Any plan that is not "cash"
   replaces the older fields (`investmentData.paymentPlan*`, an option's
   `initialPayment`/`paymentPlanDetails`) everywhere. The wording is in
   `payment-plans.ts`, kept identical in `apps/backend/src/utils`,
   `apps/web/src/lib` and `propgroup/apps/backend/src/utils`: change all three.
+
+### AI on the property form (`routes/ai-property.ts`, admins only)
+
+Added at the owner's request. **Each runs only on a click** (the owner does not
+want tokens spent on every save). All go through `createMessage()` in `config/ai.ts`
+(same cheap model, budget stop and usage page) and none edits a property.
+
+- `POST /api/ai-property/payment-plan` reads a developer's message into steps.
+  The rule-based `parsePaymentPlans` runs first and is free; this is a button. A
+  number that is not in the message is dropped (`saidIn`).
+- `POST /api/ai-property/check/:id` compares the saved description with the saved
+  details. It answers
+  from `Building.contentCheck` when nothing changed. A remark must quote words
+  that really are in the description. "This is fine" is remembered (`dismissed`).
+  Written with raw SQL so a check never moves a property up the website.
+- `POST /api/ai-property/read` fills the form from pictures and/or pasted text
+  (`FillFromCard.tsx`). `utils/property-reading.ts` cleans the answer: from text, a
+  number that is not written there is dropped. A person ticks what to use; units
+  wait in `pendingUnits` and are created on save. Only this feature may write
+  5,000 tokens and take 75 s. Pictures are cut up in the browser
+  (`lib/utils/ai-images.ts`) and are not stored.
+- Different prices per m² for the same type are normal in Batumi (floor, view).
+  The price box shows a range per type; never warn about it.
 
 ### Who can see what
 

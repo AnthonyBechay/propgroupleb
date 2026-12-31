@@ -169,6 +169,33 @@ export function BasicsSection({
           />
         </Field>
 
+        <div id="developer-link" className="scroll-mt-24 rounded-lg border border-slate-300 bg-slate-50 p-4">
+          <Field
+            label="Developer link"
+            optional
+            hint={<><Lock className="mr-1 inline h-3 w-3" />Office only: never on the website or in client documents. The developer’s sheet or page with everything for sale, its prices and what is left.</>}
+            error={errors?.internalUrl}
+          >
+            <div className="flex gap-2">
+              <TextInput
+                type="url"
+                value={f.internalUrl}
+                onChange={(e) => set({ internalUrl: e.target.value })}
+                placeholder="https://docs.google.com/spreadsheets/…"
+                disabled={disabled}
+                invalid={!!errors?.internalUrl}
+                className="min-w-0 flex-1"
+              />
+              {isWebAddress(f.internalUrl) && (
+                <a href={f.internalUrl.trim()} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <ExternalLink className="h-3.5 w-3.5" /> Open
+                </a>
+              )}
+            </div>
+          </Field>
+        </div>
+
         {/* Publishing is a decision, not a dropdown among dropdowns — it is the
             one setting here that changes whether the public can see any of this. */}
         <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
@@ -204,32 +231,6 @@ export function BasicsSection({
             <Lock className="h-3.5 w-3.5 text-slate-400" /> Office only
             <span className="font-normal text-slate-500">— never on the website or in client documents</span>
           </p>
-          {(abroad || f.internalUrl) && (
-            <Field
-              label="Availability link"
-              optional
-              hint="The developer’s sheet or system, to check which apartments are left."
-              error={errors?.internalUrl}
-            >
-              <div className="flex gap-2">
-                <TextInput
-                  type="url"
-                  value={f.internalUrl}
-                  onChange={(e) => set({ internalUrl: e.target.value })}
-                  placeholder="https://docs.google.com/spreadsheets/…"
-                  disabled={disabled}
-                  invalid={!!errors?.internalUrl}
-                  className="min-w-0 flex-1"
-                />
-                {isWebAddress(f.internalUrl) && (
-                  <a href={f.internalUrl.trim()} target="_blank" rel="noopener noreferrer"
-                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                    <ExternalLink className="h-3.5 w-3.5" /> Open
-                  </a>
-                )}
-              </div>
-            </Field>
-          )}
           {/* Owner and broker are separate: a broker is not the client selling.
               Either may be empty. A project abroad is resold, so its owner shows
               only when one is attached already (old data), to be removable. */}
